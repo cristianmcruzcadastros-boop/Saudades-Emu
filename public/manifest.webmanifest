@@ -1,0 +1,23 @@
+{
+  "name": "SAUDADES",
+  "short_name": "SAUDADES",
+  "description": "Frontend de emulação estilo console para Consoles, Portáteis e Arcade.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#161622",
+  "theme_color": "#161622",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

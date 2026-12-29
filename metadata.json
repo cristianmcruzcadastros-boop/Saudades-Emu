@@ -1,0 +1,8 @@
+{
+  "name": "SAUDADES",
+  "description": "Biblioteca retrô de consoles e jogos com player integrado, sincronização na nuvem, verificação DAT e conquistas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

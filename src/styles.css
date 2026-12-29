@@ -1,0 +1,379 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-glass: var(--glass);
+  --color-glass-strong: var(--glass-strong);
+  --color-hint-a: var(--hint-a);
+  --color-hint-b: var(--hint-b);
+  --color-hint-x: var(--hint-x);
+  --color-hint-y: var(--hint-y);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/* The whole app is a dark "TV console" interface. */
+:root {
+  --radius: 0.75rem;
+  --background: oklch(0.13 0.012 260);
+  --foreground: oklch(0.96 0.005 260);
+  --card: oklch(0.18 0.014 260);
+  --card-foreground: oklch(0.96 0.005 260);
+  --popover: oklch(0.17 0.014 260);
+  --popover-foreground: oklch(0.96 0.005 260);
+  --primary: oklch(0.96 0.005 260);
+  --primary-foreground: oklch(0.13 0.012 260);
+  --secondary: oklch(0.24 0.016 260);
+  --secondary-foreground: oklch(0.96 0.005 260);
+  --muted: oklch(0.22 0.014 260);
+  --muted-foreground: oklch(0.7 0.015 260);
+  --accent: oklch(0.26 0.018 260);
+  --accent-foreground: oklch(0.96 0.005 260);
+  --destructive: oklch(0.62 0.21 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.7 0.02 260);
+
+  /* Manufacturer accents */
+  --brand-sony: oklch(0.62 0.2 262);
+  --brand-xbox: oklch(0.74 0.21 142);
+  --brand-nintendo: oklch(0.63 0.23 27);
+  --brand-sega: oklch(0.72 0.15 225);
+  --brand-retro: oklch(0.77 0.17 62);
+  --brand: var(--brand-sony);
+  --brand-foreground: oklch(0.12 0.01 260);
+  /* Per-console palette; overridden inline from src/lib/console-theme.ts */
+  --brand-2: var(--brand);
+  --console-base: oklch(0.15 0.02 260);
+
+  --glass: oklch(0.14 0.012 260 / 55%);
+  --glass-strong: oklch(0.12 0.012 260 / 82%);
+
+  /* Controller face buttons */
+  --hint-a: oklch(0.74 0.19 145);
+  --hint-b: oklch(0.65 0.22 25);
+  --hint-x: oklch(0.65 0.18 250);
+  --hint-y: oklch(0.85 0.17 90);
+
+  --gradient-scrim: linear-gradient(
+    90deg,
+    oklch(0.1 0.01 260 / 96%) 0%,
+    oklch(0.1 0.01 260 / 75%) 40%,
+    oklch(0.1 0.01 260 / 10%) 100%
+  );
+  --gradient-floor: linear-gradient(0deg, oklch(0.08 0.01 260) 0%, transparent 100%);
+
+  --chart-1: var(--brand-sony);
+  --chart-2: var(--brand-xbox);
+  --chart-3: var(--brand-nintendo);
+  --chart-4: var(--brand-sega);
+  --chart-5: var(--brand-retro);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--brand-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--brand);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html,
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--brand);
+    color: var(--brand-foreground);
+  }
+}
+
+@utility font-display {
+  font-family: var(--font-display);
+}
+
+@utility bg-scrim {
+  background-image: var(--gradient-scrim);
+}
+
+@utility bg-floor {
+  background-image: var(--gradient-floor);
+}
+
+/* Uses --brand directly so nested data-brand scopes recolor the glow. */
+@utility shadow-glow {
+  box-shadow:
+    0 0 0 2px var(--brand),
+    0 0 32px -4px var(--brand);
+}
+
+/* Console page backdrop built from the console palette. */
+@utility bg-console {
+  background-image:
+    radial-gradient(
+      ellipse 70% 60% at 85% 0%,
+      color-mix(in oklab, var(--brand) 32%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 60% 55% at 0% 100%,
+      color-mix(in oklab, var(--brand-2) 22%, transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      160deg,
+      var(--console-base) 0%,
+      color-mix(in oklab, var(--console-base) 45%, black) 100%
+    );
+}
+
+/* Soft wash of the console accent over the home art. */
+@utility bg-console-tint {
+  background-image:
+    radial-gradient(
+      ellipse 80% 70% at 90% 10%,
+      color-mix(in oklab, var(--brand) 28%, transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      0deg,
+      color-mix(in oklab, var(--console-base) 70%, transparent) 0%,
+      transparent 60%
+    );
+}
+
+/* Spotlight behind the hardware photo. */
+@utility bg-showcase {
+  background-image:
+    radial-gradient(
+      ellipse 60% 70% at 50% 55%,
+      color-mix(in oklab, var(--brand) 30%, transparent) 0%,
+      transparent 75%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--console-base) 60%, transparent) 0%,
+      color-mix(in oklab, var(--console-base) 90%, black) 100%
+    );
+}
+
+@utility text-glow {
+  text-shadow: 0 0 28px color-mix(in oklab, var(--brand) 55%, transparent);
+}
+
+@utility bg-cover-art {
+  background-image:
+    radial-gradient(
+      circle at 80% 15%,
+      color-mix(in oklab, var(--brand) 85%, white 15%) 0%,
+      transparent 45%
+    ),
+    linear-gradient(
+      155deg,
+      color-mix(in oklab, var(--brand) 70%, black 30%) 0%,
+      oklch(0.12 0.01 260) 85%
+    );
+}
+
+@utility scanlines {
+  background-image: repeating-linear-gradient(
+    0deg,
+    oklch(0 0 0 / 18%) 0px,
+    oklch(0 0 0 / 18%) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes bg-in {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes loading-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@utility animate-bg-in {
+  animation: bg-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@utility animate-rise {
+  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@utility animate-loading-bar {
+  transform-origin: left;
+  animation: loading-bar 2.2s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* Physical media pieces drawn next to the game box (tinted by the console palette). */
+@utility bg-cartridge {
+  background-image:
+    linear-gradient(
+      90deg,
+      oklch(1 0 0 / 10%) 0%,
+      transparent 18%,
+      transparent 82%,
+      oklch(0 0 0 / 25%) 100%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--console-base) 35%, oklch(0.42 0.01 260)) 0%,
+      color-mix(in oklab, var(--console-base) 55%, oklch(0.24 0.01 260)) 100%
+    );
+}
+
+@utility bg-cartridge-grip {
+  background-image: repeating-linear-gradient(
+    0deg,
+    oklch(0 0 0 / 35%) 0px,
+    oklch(0 0 0 / 35%) 2px,
+    transparent 2px,
+    transparent 6px
+  );
+}
+
+@utility bg-disc {
+  background-image:
+    radial-gradient(circle, transparent 0 30%, oklch(1 0 0 / 35%) 30.5% 31.5%, transparent 32%),
+    conic-gradient(
+      from 20deg,
+      oklch(0.86 0.02 260),
+      oklch(0.78 0.08 200),
+      oklch(0.9 0.01 260),
+      oklch(0.76 0.09 320),
+      oklch(0.88 0.02 90),
+      oklch(0.8 0.07 160),
+      oklch(0.86 0.02 260)
+    );
+}
+
+@utility bg-disc-hole {
+  background-image: radial-gradient(
+    circle,
+    var(--console-base) 0 42%,
+    oklch(0.75 0.01 260) 44% 60%,
+    oklch(0.6 0.01 260) 62% 100%
+  );
+}
+
+@utility bg-box-gloss {
+  background-image:
+    linear-gradient(90deg, oklch(0 0 0 / 40%) 0%, oklch(1 0 0 / 14%) 3%, transparent 9%),
+    linear-gradient(125deg, oklch(1 0 0 / 16%) 0%, transparent 35%);
+}
+
+@utility shadow-card-glow {
+  box-shadow:
+    0 0 0 2px var(--brand),
+    0 0 28px -2px color-mix(in oklab, var(--brand) 80%, transparent),
+    inset 0 0 24px -6px color-mix(in oklab, var(--brand) 38%, transparent);
+}
+
+@utility shadow-menu-glow {
+  box-shadow:
+    0 0 0 1.5px var(--brand),
+    0 0 18px -2px color-mix(in oklab, var(--brand) 75%, transparent),
+    inset 0 0 16px -4px color-mix(in oklab, var(--brand) 42%, transparent);
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+[data-gamepad-focused="true"] {
+  outline: 2px solid var(--brand) !important;
+  outline-offset: 2px !important;
+  box-shadow:
+    0 0 0 2px color-mix(in oklab, var(--brand) 70%, white 30%),
+    0 0 20px -2px color-mix(in oklab, var(--brand) 75%, transparent) !important;
+}
