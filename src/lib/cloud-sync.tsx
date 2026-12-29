@@ -36,7 +36,7 @@ import { mergeControllerProfilesStates } from "@/lib/controller-mapping";
 import { canAutoFetchOfficialDat, useOptionalDatCatalog } from "@/lib/dat-catalog";
 import type { DatGameEntry } from "@/lib/dat-parser";
 import { getCachedDatCatalog, listCachedDatSummaries } from "@/lib/dat-storage";
-import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { getDesktopBridge, isQuotaExceededError, RomCacheQuotaError } from "@/lib/desktop-bridge";
 import {
   clearDriveFolderCache,
   disconnectGoogleDrive,
@@ -62,6 +62,8 @@ import {
 import { useLibrary } from "@/lib/library";
 import {
   compareSaveVersions,
+  fileBaseName,
+  hasLocalRomCopy,
   isPcFilesystemPath,
   mergeCloudLibraryMetadata,
   mergeDriveRomsIntoLibrary,
@@ -110,6 +112,49 @@ export type SaveConflictDecision = {
   dontAskAgain: boolean;
 };
 
+export interface RomUploadQueueError {
+  gameId: string;
+  title: string;
+  message: string;
+}
+
+export interface RomUploadQueueState {
+  active: boolean;
+  total: number;
+  completed: number;
+  skipped: number;
+  failed: number;
+  currentGameId: string | null;
+  currentTitle: string | null;
+  currentPct: number;
+  currentSentBytes: number;
+  currentTotalBytes: number;
+  cancelled: boolean;
+  errors: RomUploadQueueError[];
+}
+
+export const INITIAL_ROM_UPLOAD_QUEUE: RomUploadQueueState = {
+  active: false,
+  total: 0,
+  completed: 0,
+  skipped: 0,
+  failed: 0,
+  currentGameId: null,
+  currentTitle: null,
+  currentPct: 0,
+  currentSentBytes: 0,
+  currentTotalBytes: 0,
+  cancelled: false,
+  errors: [],
+};
+
+export interface UploadGameRomOptions {
+  signal?: AbortSignal | undefined;
+  force?: boolean | undefined;
+  gameId?: string | undefined;
+  expectedMd5?: string | undefined;
+}
+
 interface CloudSyncValue {
   profile: DriveProfile;
   isConnected: boolean;
@@ -132,7 +177,12 @@ interface CloudSyncValue {
     fileName: string,
     localPath: string,
     onProgress?: (pct: number, sent: number, total: number) => void,
-  ) => Promise<{ driveFileId: string; sizeBytes: number }>;
+    options?: UploadGameRomOptions,
+  ) => Promise<{ driveFileId: string; sizeBytes: number; skippedDuplicate?: boolean | undefined }>;
+  romUploadQueue?: RomUploadQueueState | undefined;
+  startBatchRomUpload?: ((targetGames?: Game[]) => Promise<void>) | undefined;
+  cancelBatchRomUpload?: (() => void) | undefined;
+  clearDownloadedRomCache?: (() => Promise<{ freedBytes: number }>) | undefined;
   ensureBiosAvailable: (systemId: string) => Promise<{
     status: "not-needed" | "local" | "downloaded-from-drive" | "missing";
     filesCount: number;
@@ -140,6 +190,7 @@ interface CloudSyncValue {
   downloadDriveRomToCache: (
     game: Game,
     onProgress?: (pct: number, received: number, total: number) => void,
+    signal?: AbortSignal,
   ) => Promise<{ localPath: string; bytes: number }>;
   removeLocalCachedRom: (game: Game) => Promise<{ freedBytes: number }>;
   syncWebSaveStateToCloud?: (game: Game, stateBytes: Uint8Array) => Promise<void>;
@@ -241,6 +292,8 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
   const bridge = useMemo(() => getDesktopBridge(), []);
   const {
     games,
+    isDemoActive,
+    exitDemoMode,
     seededSystems,
     preferredVariants,
     ready: libReady,
@@ -258,6 +311,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     updateSettings,
     mergeCloudControllerProfiles,
     mergeCloudPreferences,
+    setSystemLists,
   } = usePreferences();
   const datCatalog = useOptionalDatCatalog();
 
@@ -270,7 +324,12 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
   const [lastError, setLastError] = useState<string | null>(null);
   const [pendingQueue, setPendingQueue] = useState<PendingSaveEntry[]>(() => loadPendingQueue());
   const [activeConflict, setActiveConflict] = useState<SaveConflictRequest | null>(null);
+  const [romUploadQueue, setRomUploadQueue] =
+    useState<RomUploadQueueState>(INITIAL_ROM_UPLOAD_QUEUE);
+  const batchUploadAbortRef = useRef<AbortController | null>(null);
   const conflictResolverRef = useRef<((d: SaveConflictDecision) => void) | null>(null);
+  const libraryRef = useRef({ isDemoActive, exitDemoMode });
+  libraryRef.current = { isDemoActive, exitDemoMode };
   const gamesRef = useRef(games);
   gamesRef.current = games;
   const seededSystemsRef = useRef(seededSystems ?? []);
@@ -607,7 +666,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         );
         activeDatSystemsRef.current = mergedActiveDatSystems;
 
-        // 4. Persist merged library.json + portable preferences + collection state to /SAUDADES/library.json
+        // 4. Persist merged library.json + portable preferences + collection state to /SAUDADES/config/library.json
         const sanitizedForCloud = nextGames.map(sanitizeGameForCloudSync);
         await writeCloudLibraryJson(sanitizedForCloud, mergedControllerProfiles, {
           preferences: postMergeCloudPrefs,
@@ -814,6 +873,13 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       updateSettings({ driveDemoEnabled: false });
       await signInWithGoogleDrive();
       clearDriveFolderCache();
+      if (libraryRef.current.isDemoActive && !IS_DEMO_MODE) {
+        const restored = libraryRef.current.exitDemoMode();
+        if (restored?.favoriteSystemIds || restored?.recentSystemIds) {
+          // Restore backed-up lists; subsequent syncLibraryNow will merge Drive preferences.
+          setSystemLists(restored.favoriteSystemIds ?? [], restored.recentSystemIds ?? []);
+        }
+      }
       toast("Google Drive conectado", {
         description: "Estrutura /SAUDADES/ pronta para sincronizar jogos, BIOS e saves.",
       });
@@ -825,7 +891,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       toast("Conexão com Google Drive", { description: msg });
       return false;
     }
-  }, [syncLibraryNow, updateSettings]);
+  }, [setSystemLists, syncLibraryNow, updateSettings]);
 
   const connectDemo = useCallback(async () => {
     setLastError(null);
@@ -850,13 +916,180 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       fileName: string,
       localPath: string,
       onProgress?: (pct: number, sent: number, total: number) => void,
+      options?: UploadGameRomOptions,
     ) => {
       const bytes = await bridge.readLocalFileBytes(localPath);
       const romFolderId = getRomFolderId(systemId);
-      const uploaded = await uploadRomToDrive(romFolderId, fileName, bytes, onProgress);
-      return { driveFileId: uploaded.id, sizeBytes: uploaded.sizeBytes || bytes.byteLength };
+      const uploaded = await uploadRomToDrive(romFolderId, fileName, bytes, onProgress, {
+        signal: options?.signal,
+        force: options?.force,
+        expectedMd5: options?.expectedMd5,
+      });
+      const sizeBytes = uploaded.sizeBytes || bytes.byteLength;
+      if (options?.gameId) {
+        setGameFields(options.gameId, {
+          driveFileId: uploaded.id,
+          romFileName: uploaded.name || fileName,
+          fileSize: sizeBytes,
+          source: "both",
+        });
+      }
+      return {
+        driveFileId: uploaded.id,
+        sizeBytes,
+        skippedDuplicate: uploaded.skippedDuplicate,
+      };
     },
-    [bridge],
+    [bridge, setGameFields],
+  );
+
+  const cancelBatchRomUpload = useCallback(() => {
+    batchUploadAbortRef.current?.abort();
+  }, []);
+
+  const startBatchRomUpload = useCallback(
+    async (targetGames?: Game[]) => {
+      if (batchUploadAbortRef.current) return;
+      const prof = getDriveProfile();
+      if (prof.mode === "disconnected" || !prof.hasToken) {
+        toast("Conecte sua conta do Google Drive primeiro.");
+        return;
+      }
+
+      const sourceList = targetGames ?? gamesRef.current;
+      const eligible = sourceList.filter((g) => {
+        if (g.availability === "missing") return false;
+        if (g.driveFileId && !targetGames) return false;
+        const path = g.localRomPath ?? g.romPath;
+        return hasLocalRomCopy(g) && Boolean(path);
+      });
+
+      if (eligible.length === 0) {
+        toast("Nenhuma ROM local pendente para enviar", {
+          description: "Todas as ROMs conectadas já estão vinculadas ao Google Drive.",
+        });
+        return;
+      }
+
+      const controller = new AbortController();
+      batchUploadAbortRef.current = controller;
+
+      let completed = 0;
+      let skipped = 0;
+      let failed = 0;
+      let cancelled = false;
+      const errors: RomUploadQueueError[] = [];
+
+      setRomUploadQueue({
+        active: true,
+        total: eligible.length,
+        completed: 0,
+        skipped: 0,
+        failed: 0,
+        currentGameId: eligible[0]?.id ?? null,
+        currentTitle: eligible[0]?.title ?? null,
+        currentPct: 0,
+        currentSentBytes: 0,
+        currentTotalBytes: eligible[0]?.fileSize ?? 0,
+        cancelled: false,
+        errors: [],
+      });
+
+      try {
+        for (const game of eligible) {
+          if (controller.signal.aborted) {
+            cancelled = true;
+            break;
+          }
+          const localPath = game.localRomPath ?? game.romPath ?? "";
+          const fileName = game.romFileName || fileBaseName(localPath) || `${game.id}.rom`;
+
+          setRomUploadQueue((prev) => ({
+            ...prev,
+            currentGameId: game.id,
+            currentTitle: game.title,
+            currentPct: 0,
+            currentSentBytes: 0,
+            currentTotalBytes: game.fileSize ?? 0,
+          }));
+
+          try {
+            const res = await uploadGameRomToCloud(
+              game.systemId,
+              fileName,
+              localPath,
+              (pct, sent, total) => {
+                if (controller.signal.aborted) return;
+                setRomUploadQueue((prev) => ({
+                  ...prev,
+                  currentPct: pct,
+                  currentSentBytes: sent,
+                  currentTotalBytes: total,
+                }));
+              },
+              { signal: controller.signal, gameId: game.id },
+            );
+            if (res.skippedDuplicate) {
+              skipped += 1;
+            } else {
+              completed += 1;
+            }
+          } catch (err) {
+            if (
+              controller.signal.aborted ||
+              (err instanceof DOMException && err.name === "AbortError")
+            ) {
+              cancelled = true;
+              break;
+            }
+            failed += 1;
+            const message =
+              err instanceof Error ? err.message : "Falha ao enviar esta ROM para o Google Drive.";
+            errors.push({ gameId: game.id, title: game.title, message });
+          }
+
+          setRomUploadQueue((prev) => ({
+            ...prev,
+            completed,
+            skipped,
+            failed,
+            errors: [...errors],
+          }));
+        }
+      } finally {
+        batchUploadAbortRef.current = null;
+        setRomUploadQueue((prev) => ({
+          ...prev,
+          active: false,
+          currentGameId: null,
+          currentTitle: null,
+          currentPct: cancelled ? prev.currentPct : 100,
+          cancelled,
+          completed,
+          skipped,
+          failed,
+          errors,
+        }));
+      }
+
+      if (cancelled) {
+        toast("Envio para o Google Drive cancelado", {
+          description: `${completed} enviada(s), ${skipped} já existente(s).`,
+        });
+      } else if (failed > 0) {
+        toast.warning("Envio concluído com alguns erros", {
+          description: `${completed} enviada(s), ${skipped} já existente(s), ${failed} falha(s).`,
+        });
+      } else {
+        toast("Biblioteca enviada para o Google Drive", {
+          description:
+            skipped > 0
+              ? `${completed} enviada(s) e ${skipped} ignorada(s) por já existirem no Drive.`
+              : `${completed} ROM(s) salva(s) em /SAUDADES/roms/.`,
+        });
+      }
+    },
+    [uploadGameRomToCloud],
   );
 
   const ensureBiosAvailable = useCallback(
@@ -915,23 +1148,41 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
   );
 
   const downloadDriveRomToCache = useCallback(
-    async (game: Game, onProgress?: (pct: number, received: number, total: number) => void) => {
+    async (
+      game: Game,
+      onProgress?: (pct: number, received: number, total: number) => void,
+      signal?: AbortSignal,
+    ) => {
       if (!game.driveFileId) {
         throw new Error("Este jogo não possui arquivo vinculado no Google Drive.");
       }
-      const bytes = await downloadDriveFileBytes(game.driveFileId, onProgress);
+      const bytes = await downloadDriveFileBytes(game.driveFileId, onProgress, signal);
+      if (signal?.aborted) {
+        throw new DOMException("Download cancelado pelo usuário.", "AbortError");
+      }
       const fileName = game.romFileName || `${game.id}.rom`;
-      const cached = await bridge.writeCachedRomBytes({
-        gameId: game.id,
-        systemId: getRomFolderId(game.systemId),
-        title: game.title,
-        fileName,
-        bytes,
-        cacheLimitBytes:
-          settingsRef.current.cacheLimitGb === null
-            ? null
-            : settingsRef.current.cacheLimitGb * 1024 ** 3,
-      });
+      const writeFn = bridge.writeCachedRomBytesStrict ?? bridge.writeCachedRomBytes;
+      let cached: { localPath: string; bytes: number };
+      try {
+        cached = await writeFn({
+          gameId: game.id,
+          systemId: getRomFolderId(game.systemId),
+          title: game.title,
+          fileName,
+          bytes,
+          cacheLimitBytes:
+            settingsRef.current.cacheLimitGb === null
+              ? null
+              : settingsRef.current.cacheLimitGb * 1024 ** 3,
+        });
+      } catch (err) {
+        if (err instanceof RomCacheQuotaError || isQuotaExceededError(err)) {
+          throw new RomCacheQuotaError(
+            "Sem espaço no armazenamento local do navegador/celular para salvar esta ROM. Limpe o cache de ROMs em Configurações → Nuvem e Saves e tente novamente.",
+          );
+        }
+        throw err;
+      }
 
       setGameFields(game.id, {
         localRomPath: cached.localPath,
@@ -963,6 +1214,19 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     },
     [bridge, detachLocalCache],
   );
+
+  const clearDownloadedRomCache = useCallback(async (): Promise<{ freedBytes: number }> => {
+    const res = await bridge.clearGameCache(true);
+    for (const g of gamesRef.current) {
+      if (g.driveFileId && hasLocalRomCopy(g)) {
+        const localPath = g.localRomPath ?? g.romPath ?? "";
+        if (localPath.startsWith("cache/") || localPath.startsWith("web://")) {
+          detachLocalCache(g.id);
+        }
+      }
+    }
+    return res;
+  }, [bridge, detachLocalCache]);
 
   const syncWebSaveStateToCloud = useCallback(async (game: Game, stateBytes: Uint8Array) => {
     const prof = getDriveProfile();
@@ -1372,6 +1636,10 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       syncLibraryNow,
       flushPendingSaves,
       uploadGameRomToCloud,
+      romUploadQueue,
+      startBatchRomUpload,
+      cancelBatchRomUpload,
+      clearDownloadedRomCache,
       ensureBiosAvailable,
       downloadDriveRomToCache,
       removeLocalCachedRom,
@@ -1399,6 +1667,10 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       syncLibraryNow,
       flushPendingSaves,
       uploadGameRomToCloud,
+      romUploadQueue,
+      startBatchRomUpload,
+      cancelBatchRomUpload,
+      clearDownloadedRomCache,
       ensureBiosAvailable,
       downloadDriveRomToCache,
       removeLocalCachedRom,

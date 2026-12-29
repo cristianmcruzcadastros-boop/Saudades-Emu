@@ -6,7 +6,7 @@ import type {
   MediaSourcesStatus,
 } from "@/lib/media-sources.server";
 import { getDatEntryGroupKey, type DatGameEntry } from "@/lib/dat-parser";
-import { DEMO_EXTERNAL_SOURCE_MESSAGE, IS_DEMO_MODE } from "@/lib/demo-mode";
+import { DEMO_EXTERNAL_SOURCE_MESSAGE, isDemoModeActive } from "@/lib/demo-mode";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import {
   cleanGameDisplayTitle,
@@ -925,7 +925,7 @@ export async function getMediaSourcesStatus(
     screenscraper: { configured: false },
   };
 
-  if (IS_DEMO_MODE) {
+  if (isDemoModeActive()) {
     return fallback;
   }
 
@@ -986,7 +986,7 @@ export async function testMediaSourceConnection(
   },
   fetchImpl: typeof fetch = fetch,
 ): Promise<MediaSourceTestResponse> {
-  if (IS_DEMO_MODE) {
+  if (isDemoModeActive()) {
     return {
       ok: false,
       source: params.source,

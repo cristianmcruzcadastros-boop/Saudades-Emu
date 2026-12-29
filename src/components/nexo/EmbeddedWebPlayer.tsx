@@ -165,6 +165,7 @@ interface IframeBootConfig {
   virtualGamepadSpec: VirtualGamepadSpec;
   paused?: boolean;
   rigorousSpeedrun?: boolean;
+  touchControlsEnabled?: boolean;
   speedrunHotkeyCodes?: string[];
   turboKeyCode?: string | null;
   systemShortcutCodes?: {
@@ -187,10 +188,34 @@ type PauseMenuItemId =
   | "volume"
   | "aspect"
   | "filter"
+  | "touch-controls"
   | "speedrun"
   | "controls"
   | "fullscreen"
   | "exit";
+
+const TOUCH_CONTROLS_STORAGE_KEY = "saudades-touch-controls-v1";
+
+function readStoredTouchControlsPreference(): boolean | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(TOUCH_CONTROLS_STORAGE_KEY);
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+  } catch {
+    // Ignore storage errors.
+  }
+  return null;
+}
+
+function writeStoredTouchControlsPreference(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(TOUCH_CONTROLS_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 function getSafeTargetOrigin(): string {
   if (typeof window === "undefined") return "*";
@@ -368,10 +393,15 @@ export function teardownWebPlayerIframe(opts: {
 
 export function buildWebPlayerIframeHtml(config: IframeBootConfig): string {
   const safeJson = escapeJsonForHtmlScript(JSON.stringify(config));
+  const hideTouchCss =
+    config.touchControlsEnabled === false
+      ? `.ejs_virtual_gamepad, .ejs_virtual_gamepad_left, .ejs_virtual_gamepad_right, .ejs_dpad, .ejs_buttons, .ejs_touch { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }`
+      : "";
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <style>
   html, body, #saudades-ejs-player {
     margin: 0;
@@ -380,6 +410,7 @@ export function buildWebPlayerIframeHtml(config: IframeBootConfig): string {
     height: 100%;
     overflow: hidden;
     background: #000;
+    touch-action: none;
   }
   /* Hide 100% of EmulatorJS native toolbar, menu buttons, context menus & floating bars */
   .ejs_menu_bar,
@@ -409,6 +440,7 @@ export function buildWebPlayerIframeHtml(config: IframeBootConfig): string {
     overflow: hidden !important;
   }
 </style>
+<style id="saudades-touch-style">${hideTouchCss}</style>
 </head>
 <body>
 <div id="saudades-ejs-player"></div>
@@ -1397,6 +1429,15 @@ export function buildWebPlayerIframeHtml(config: IframeBootConfig): string {
       } catch (_) {}
       return;
     }
+    if (data.type === "set-touch-controls") {
+      var touchStyle = document.getElementById("saudades-touch-style");
+      if (touchStyle) {
+        touchStyle.textContent = data.enabled
+          ? ""
+          : ".ejs_virtual_gamepad, .ejs_virtual_gamepad_left, .ejs_virtual_gamepad_right, .ejs_dpad, .ejs_buttons, .ejs_touch { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }";
+      }
+      return;
+    }
     if (data.type === "restart") {
       try {
         if (emu && emu.gameManager && typeof emu.gameManager.restart === "function") emu.gameManager.restart();
@@ -1574,7 +1615,11 @@ export function buildWebPlayerIframeHtml(config: IframeBootConfig): string {
         window.EJS_volume = cfg.volume01;
         window.EJS_language = "pt-BR";
         window.EJS_disableLocalStorage = true;
-        window.EJS_defaultOptions = cfg.defaultOptions || {};
+        var mergedOptions = Object.assign({}, cfg.defaultOptions || {});
+        if (cfg.touchControlsEnabled) {
+          mergedOptions["virtual-gamepad"] = mergedOptions["virtual-gamepad"] || "enabled";
+        }
+        window.EJS_defaultOptions = mergedOptions;
         if (rigorousLocked) {
           var sanitizedControls = {};
           var rawCtrl = cfg.defaultControls || {};
@@ -1795,6 +1840,12 @@ export function EmbeddedWebPlayer({
   pauseFocusIdRef.current = pauseFocusId;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTouchViewport, setIsTouchViewport] = useState(false);
+  const [touchControlsPref, setTouchControlsPref] = useState<boolean | null>(() =>
+    readStoredTouchControlsPreference(),
+  );
+  const effectiveTouchControls = touchControlsPref ?? (isTouchViewport && !connectedGamepadId);
+  const effectiveTouchControlsRef = useRef(effectiveTouchControls);
+  effectiveTouchControlsRef.current = effectiveTouchControls;
   const [controlsModalOpen, setControlsModalOpen] = useState(false);
   const controlsModalOpenRef = useRef(false);
   controlsModalOpenRef.current = controlsModalOpen;
@@ -2736,6 +2787,7 @@ export function EmbeddedWebPlayer({
     postToIframe("set-rigorous-lock", { locked: isRigorousMode });
     postToIframe("set-speedrun-hotkeys", { codes: speedrunMode !== "off" ? codes : [] });
     postToIframe("set-turbo-hotkey", { code: turboKeyboardCode });
+    postToIframe("set-touch-controls", { enabled: effectiveTouchControls });
     postToIframe("set-system-shortcuts", {
       codes: {
         pause: pauseKeyboardCode,
@@ -2762,6 +2814,7 @@ export function EmbeddedWebPlayer({
     attachIframeShimBridge,
     conflictOpen,
     controlsModalOpen,
+    effectiveTouchControls,
     exitKeyboardCode,
     focusEmulatorSurface,
     iframeDefaultControls,
@@ -3212,6 +3265,7 @@ export function EmbeddedWebPlayer({
     adjustVolume: (delta: number) => void;
     cycleAspect: (delta: -1 | 1) => void;
     cycleFilter: (delta: -1 | 1) => void;
+    toggleTouchControls: () => void;
     openSpeedrun: () => void;
     openControls: () => void;
     toggleFullscreen: () => void;
@@ -3227,6 +3281,7 @@ export function EmbeddedWebPlayer({
     adjustVolume: () => {},
     cycleAspect: () => {},
     cycleFilter: () => {},
+    toggleTouchControls: () => {},
     openSpeedrun: () => {},
     openControls: () => {},
     toggleFullscreen: () => {},
@@ -3581,6 +3636,9 @@ export function EmbeddedWebPlayer({
               break;
             case "filter":
               h.cycleFilter(1);
+              break;
+            case "touch-controls":
+              h.toggleTouchControls();
               break;
             case "speedrun":
               h.openSpeedrun();
@@ -3988,6 +4046,7 @@ export function EmbeddedWebPlayer({
         virtualGamepadSpec: virtualGamepadSpecRef.current,
         paused: pausedRef.current || controlsModalOpenRef.current || speedrunModalOpenRef.current,
         rigorousSpeedrun: isRigorousModeRef.current,
+        touchControlsEnabled: effectiveTouchControlsRef.current,
         speedrunHotkeyCodes: bootHotkeyCodes,
         turboKeyCode: turboKeyboardCodeRef.current,
         systemShortcutCodes: {
@@ -4212,13 +4271,29 @@ export function EmbeddedWebPlayer({
     setSpeedrunModalOpen(true);
   };
 
+  const handleToggleTouchControls = useCallback(() => {
+    const next = !effectiveTouchControlsRef.current;
+    setTouchControlsPref(next);
+    writeStoredTouchControlsPreference(next);
+    postToIframe("set-touch-controls", { enabled: next });
+  }, [postToIframe]);
+
   const enabledPauseItems = useMemo<PauseMenuItemId[]>(() => {
     const items: PauseMenuItemId[] = ["resume"];
     if (!stateBusy && !isRigorousMode) items.push("save-state");
     if (!stateBusy && hasSavedState && !isRigorousMode) items.push("load-state");
     items.push("restart");
     if (!isRigorousMode) items.push("turbo");
-    items.push("volume", "aspect", "filter", "speedrun", "controls", "fullscreen", "exit");
+    items.push(
+      "volume",
+      "aspect",
+      "filter",
+      "touch-controls",
+      "speedrun",
+      "controls",
+      "fullscreen",
+      "exit",
+    );
     return items;
   }, [hasSavedState, isRigorousMode, stateBusy]);
 
@@ -4245,6 +4320,7 @@ export function EmbeddedWebPlayer({
       const next = filterChoices[(idx + delta + filterChoices.length) % filterChoices.length]!;
       handleShaderChange(next);
     },
+    toggleTouchControls: handleToggleTouchControls,
     openSpeedrun: handleOpenSpeedrunModal,
     openControls: () => handleOpenControlsModal("console", null),
     toggleFullscreen,
@@ -4275,6 +4351,7 @@ export function EmbeddedWebPlayer({
       data-gamepad-nav-ignore="true"
       style={consoleStyle(system)}
       data-testid="embedded-web-player"
+      data-active-gameplay="true"
       data-aspect-ratio={effectiveAspectRatio}
       data-shader-filter={effectiveShaderFilter}
       data-volume={effectiveMuted ? 0 : effectiveVolume}
@@ -4696,6 +4773,37 @@ export function EmbeddedWebPlayer({
                   </div>
                 </div>
               </div>
+
+              {/* Mobile Touch Controls Toggle */}
+              <Button
+                type="button"
+                variant="console"
+                data-testid="pause-touch-controls-btn"
+                data-pause-item="touch-controls"
+                data-gamepad-focused={pauseFocusId === "touch-controls" ? "true" : undefined}
+                aria-pressed={effectiveTouchControls}
+                onClick={handleToggleTouchControls}
+                className={cn(
+                  "h-10 w-full justify-between px-3 text-xs sm:text-sm",
+                  effectiveTouchControls && "border-brand/60 bg-brand/15 text-white",
+                  pauseRingClass("touch-controls"),
+                )}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Gamepad2 className="h-4 w-4 shrink-0 text-brand" />
+                  <span>Controles na tela (Toque)</span>
+                </span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                    effectiveTouchControls
+                      ? "bg-brand text-brand-foreground"
+                      : "bg-white/10 text-white/60",
+                  )}
+                >
+                  {effectiveTouchControls ? "Ativo" : "Oculto"}
+                </span>
+              </Button>
 
               {/* Speedrun, Controls & Fullscreen */}
               <Button

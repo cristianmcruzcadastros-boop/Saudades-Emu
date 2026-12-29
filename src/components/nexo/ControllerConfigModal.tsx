@@ -685,12 +685,16 @@ export function ControllerConfigModal({
 
         <div
           data-testid="controls-workspace"
+          data-controller-capture-active={capturing || wizard ? "true" : undefined}
           className="grid min-h-0 flex-1 grid-cols-1 gap-[clamp(12px,min(1.6vw,2.4vh),36px)] overflow-y-auto lg:grid-cols-[1.12fr_0.98fr] lg:overflow-hidden"
         >
           {/* LEFT COLUMN: Category Pills + Smart Console Search (aligned with right card), Controller Stage & Footer Actions */}
           <div className="flex min-h-0 min-w-0 flex-col gap-[clamp(10px,min(1.2vw,1.8vh),24px)]">
             {showConsolePicker && (
-              <div className="flex shrink-0 flex-wrap items-center gap-[clamp(6px,min(0.8vw,1.2vh),14px)]">
+              <div
+                data-tour="controls-picker"
+                className="flex shrink-0 flex-wrap items-center gap-[clamp(6px,min(0.8vw,1.2vh),14px)]"
+              >
                 <div
                   role="group"
                   aria-label="Filtrar por tipo de sistema"
@@ -844,7 +848,10 @@ export function ControllerConfigModal({
             )}
 
             {/* Diagram Stage (expands cleanly with zero nested borders) */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[clamp(8px,min(1vw,1.5vh),18px)]">
+            <div
+              data-tour="controls-diagram"
+              className="flex min-h-0 min-w-0 flex-1 flex-col gap-[clamp(8px,min(1vw,1.5vh),18px)]"
+            >
               <ControllerDiagram
                 layout={activeLayout}
                 systemName={activeSystem.name}

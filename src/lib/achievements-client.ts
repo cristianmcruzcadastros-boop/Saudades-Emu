@@ -1,4 +1,4 @@
-import { DEMO_ACHIEVEMENTS_MESSAGE, IS_DEMO_MODE } from "@/lib/demo-mode";
+import { DEMO_ACHIEVEMENTS_MESSAGE, isDemoModeActive } from "@/lib/demo-mode";
 import type { GameAchievement, GameAchievementSource } from "@/lib/library-core";
 
 export interface RequestGameAchievementsInput {
@@ -30,7 +30,7 @@ export async function requestGameAchievements(
   input: RequestGameAchievementsInput,
   options?: { demoMode?: boolean | undefined },
 ): Promise<RequestGameAchievementsResult> {
-  if (options?.demoMode ?? IS_DEMO_MODE) {
+  if (options?.demoMode ?? isDemoModeActive()) {
     return {
       ok: false,
       configured: false,

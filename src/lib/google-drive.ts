@@ -76,7 +76,8 @@ function resolveFirebaseConfig(): FirebaseOptions | null {
   return null;
 }
 
-export const GOOGLE_DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive"] as const;
+export const GOOGLE_DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.file"] as const;
+export const LARGE_ROM_WARNING_BYTES = 100 * 1024 * 1024;
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3";
@@ -116,7 +117,10 @@ export interface NexoDriveTree {
   romsId: string;
   biosId: string;
   savesId: string;
+  coversId: string;
+  configId: string;
   libraryFileId: string | null;
+  libraryLocation?: "config" | "root" | null | undefined;
 }
 
 // Strict in-memory token cache (never persisted to localStorage or sessionStorage).
@@ -543,6 +547,26 @@ function getRequiredToken(): string {
   return memoryAccessToken;
 }
 
+function formatDriveApiError(status: number, bodyText: string, actionLabel: string): string {
+  const lower = bodyText.toLowerCase();
+  if (status === 403 && (lower.includes("storagequotaexceeded") || lower.includes("quota"))) {
+    return "Espaço insuficiente no Google Drive (cota atingida). Libere espaço e tente novamente.";
+  }
+  if (status === 403) {
+    return `Permissão insuficiente no Google Drive ao ${actionLabel}. Reconecte sua conta.`;
+  }
+  if (status === 404) {
+    return "Arquivo ou pasta não encontrado no Google Drive.";
+  }
+  if (status === 429) {
+    return "Muitas requisições ao Google Drive. Aguarde alguns segundos e tente novamente.";
+  }
+  if (status >= 500) {
+    return `Google Drive indisponível no momento (${status}). Tente novamente.`;
+  }
+  return `Falha no Google Drive (${status}) ao ${actionLabel}.`;
+}
+
 async function driveJson<T>(url: string, init?: RequestInit): Promise<T> {
   const token = getRequiredToken();
   const res = await fetch(url, {
@@ -560,7 +584,7 @@ async function driveJson<T>(url: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    throw new Error(`Google Drive API (${res.status}): ${errText.slice(0, 140)}`);
+    throw new Error(formatDriveApiError(res.status, errText, "acessar arquivos"));
   }
   return (await res.json()) as T;
 }
@@ -695,7 +719,10 @@ export async function ensureNexoDriveTree(customRootPath?: string | null): Promi
       romsId: "demo-roms",
       biosId: "demo-bios",
       savesId: "demo-saves",
+      coversId: "demo-covers",
+      configId: "demo-config",
       libraryFileId: "demo-library-json",
+      libraryLocation: "config",
     };
   }
 
@@ -718,27 +745,44 @@ export async function ensureNexoDriveTree(customRootPath?: string | null): Promi
       rootId = (await resolveFolderByPath(segs)) ?? (await ensureFolderByPath(segs));
     }
   } else {
-    // Preserve existing /NEXO/ folder on Google Drive if the user already synced before the rename.
+    // Preserve existing /NEXO/ folder on Google Drive if accessible under drive.file.
     const saudadesRoot = await findFolder("SAUDADES");
     const legacyNexoRoot = saudadesRoot ? null : await findFolder("NEXO");
     rootId = saudadesRoot ?? legacyNexoRoot ?? (await createFolder("SAUDADES"));
   }
 
-  const [romsId, biosId, savesId] = await Promise.all([
+  const [romsId, biosId, savesId, coversId, configId] = await Promise.all([
     ensureFolder("roms", rootId),
     ensureFolder("bios", rootId),
     ensureFolder("saves", rootId),
+    ensureFolder("covers", rootId),
+    ensureFolder("config", rootId),
   ]);
 
-  const rootFiles = await listFilesInFolder(rootId);
-  const libFile = rootFiles.find((f) => f.name === "library.json");
+  // Prefer library.json inside /SAUDADES/config/, keeping read fallback for legacy root copy.
+  const configFiles = await listFilesInFolder(configId);
+  const configLibFile = configFiles.find((f) => f.name === "library.json");
+  let libraryFileId: string | null = configLibFile?.id ?? null;
+  let libraryLocation: "config" | "root" | null = configLibFile ? "config" : null;
+
+  if (!libraryFileId) {
+    const rootFiles = await listFilesInFolder(rootId);
+    const rootLibFile = rootFiles.find((f) => f.name === "library.json");
+    if (rootLibFile) {
+      libraryFileId = rootLibFile.id;
+      libraryLocation = "root";
+    }
+  }
 
   cachedTree = {
     rootId,
     romsId,
     biosId,
     savesId,
-    libraryFileId: libFile?.id ?? null,
+    coversId,
+    configId,
+    libraryFileId,
+    libraryLocation,
   };
   cachedTreeKey = normalizedCustom;
   return cachedTree;
@@ -844,14 +888,17 @@ export async function writeCloudLibraryJson(
 
   const tree = await ensureNexoDriveTree();
   const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
+  const existingConfigLibId =
+    tree.libraryLocation === "config" && tree.libraryFileId ? tree.libraryFileId : undefined;
   const uploaded = await uploadBytesToDriveFolder(
-    tree.rootId,
+    tree.configId,
     "library.json",
     bytes,
     "application/json",
-    tree.libraryFileId ?? undefined,
+    existingConfigLibId,
   );
   tree.libraryFileId = uploaded.id;
+  tree.libraryLocation = "config";
 }
 
 /**
@@ -959,21 +1006,52 @@ export async function listDriveSystemSaves(systemId: string): Promise<DriveFileM
   return listFilesInFolder(sysSaveFolder);
 }
 
+export interface UploadRomOptions {
+  signal?: AbortSignal | undefined;
+  force?: boolean | undefined;
+  expectedMd5?: string | undefined;
+}
+
 export async function uploadRomToDrive(
   systemId: string,
   fileName: string,
   bytes: Uint8Array,
   onProgress?: (pct: number, sentBytes: number, totalBytes: number) => void,
-): Promise<DriveFileMeta> {
+  options?: UploadRomOptions,
+): Promise<DriveFileMeta & { skippedDuplicate?: boolean | undefined }> {
   const safeName = sanitizeDriveFileName(fileName);
+  if (options?.signal?.aborted) {
+    throw new DOMException("Envio cancelado pelo usuário.", "AbortError");
+  }
   if (currentMode === "demo") {
-    const total = bytes.byteLength || 1024 * 1024;
-    for (const pct of [25, 65, 95]) {
-      await new Promise((r) => setTimeout(r, 120));
-      onProgress?.(pct, Math.round((total * pct) / 100), total);
-    }
     const state = ensureDemoSeedData();
     const id = `demo-rom-${systemId}-${safeName}`;
+    const existing = state.files[id];
+    if (
+      existing &&
+      !options?.force &&
+      (existing.sizeBytes === bytes.byteLength ||
+        (options?.expectedMd5 &&
+          existing.md5Checksum?.toLowerCase() === options.expectedMd5.toLowerCase()))
+    ) {
+      onProgress?.(100, existing.sizeBytes, existing.sizeBytes);
+      return {
+        id: existing.id,
+        name: existing.name,
+        sizeBytes: existing.sizeBytes,
+        modifiedTime: existing.modifiedTime,
+        md5Checksum: existing.md5Checksum,
+        skippedDuplicate: true,
+      };
+    }
+    const total = bytes.byteLength || 1024 * 1024;
+    for (const pct of [25, 65, 95]) {
+      if (options?.signal?.aborted) {
+        throw new DOMException("Envio cancelado pelo usuário.", "AbortError");
+      }
+      await new Promise((r) => setTimeout(r, 90));
+      onProgress?.(pct, Math.round((total * pct) / 100), total);
+    }
     const modifiedTime = new Date().toISOString();
     state.files[id] = {
       id,
@@ -981,23 +1059,42 @@ export async function uploadRomToDrive(
       name: safeName,
       sizeBytes: bytes.byteLength,
       modifiedTime,
+      md5Checksum: options?.expectedMd5,
       contentBase64: encodeBase64(bytes),
     };
     saveDemoDrive(state);
     onProgress?.(100, total, total);
-    return { id, name: safeName, sizeBytes: bytes.byteLength, modifiedTime };
+    return {
+      id,
+      name: safeName,
+      sizeBytes: bytes.byteLength,
+      modifiedTime,
+      md5Checksum: options?.expectedMd5,
+    };
   }
 
   const tree = await ensureNexoDriveTree();
   const sysFolder = await ensureFolder(systemId, tree.romsId);
-  const existing = (await listFilesInFolder(sysFolder)).find((f) => f.name === safeName);
+  const existingFiles = await listFilesInFolder(sysFolder);
+  const expectedMd5Lower = options?.expectedMd5?.toLowerCase();
+  const duplicate = existingFiles.find(
+    (f) =>
+      (expectedMd5Lower && f.md5Checksum?.toLowerCase() === expectedMd5Lower) ||
+      (f.name.toLowerCase() === safeName.toLowerCase() && f.sizeBytes === bytes.byteLength),
+  );
+  if (duplicate && !options?.force) {
+    onProgress?.(100, duplicate.sizeBytes, duplicate.sizeBytes);
+    return { ...duplicate, skippedDuplicate: true };
+  }
+  const existingByName = existingFiles.find((f) => f.name.toLowerCase() === safeName.toLowerCase());
   return uploadBytesToDriveFolder(
     sysFolder,
     safeName,
     bytes,
     "application/octet-stream",
-    existing?.id,
+    existingByName?.id,
     onProgress,
+    options?.signal,
   );
 }
 
@@ -1037,14 +1134,21 @@ export async function uploadSaveToDrive(
 export async function downloadDriveFileBytes(
   fileId: string,
   onProgress?: (pct: number, receivedBytes: number, totalBytes: number) => void,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
+  if (signal?.aborted) {
+    throw new DOMException("Download cancelado pelo usuário.", "AbortError");
+  }
   if (currentMode === "demo") {
     const state = ensureDemoSeedData();
     const rec = state.files[fileId];
     if (!rec) throw new Error("Arquivo de demonstração não encontrado no Drive.");
     const total = rec.sizeBytes || 1024;
     for (const pct of [30, 70]) {
-      await new Promise((r) => setTimeout(r, 110));
+      if (signal?.aborted) {
+        throw new DOMException("Download cancelado pelo usuário.", "AbortError");
+      }
+      await new Promise((r) => setTimeout(r, 90));
       onProgress?.(pct, Math.round((total * pct) / 100), total);
     }
     onProgress?.(100, total, total);
@@ -1053,9 +1157,19 @@ export async function downloadDriveFileBytes(
 
   const token = getRequiredToken();
   const url = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    ...(signal ? { signal } : {}),
+  });
+  if (res.status === 401) {
+    memoryAccessToken = null;
+    currentProfile = { ...currentProfile, hasToken: false, mode: "disconnected" };
+    notifyProfileListeners();
+    throw new Error("Token do Google Drive expirou. Reconecte sua conta e tente novamente.");
+  }
   if (!res.ok) {
-    throw new Error(`Falha ao baixar arquivo do Google Drive (${res.status}).`);
+    const errText = await res.text().catch(() => "");
+    throw new Error(formatDriveApiError(res.status, errText, "baixar arquivo"));
   }
 
   const totalBytes = Number(res.headers.get("content-length") ?? "0") || 0;
@@ -1098,6 +1212,7 @@ async function uploadBytesToDriveFolder(
   mimeType: string,
   existingFileId?: string,
   onProgress?: (pct: number, sentBytes: number, totalBytes: number) => void,
+  signal?: AbortSignal,
 ): Promise<DriveFileMeta> {
   const token = getRequiredToken();
   const metadata = existingFileId ? { name: fileName } : { name: fileName, parents: [folderId] };
@@ -1121,16 +1236,27 @@ async function uploadBytesToDriveFolder(
 
   const method = existingFileId ? "PATCH" : "POST";
   const uploadUrl = existingFileId
-    ? `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,name,size,modifiedTime`
-    : `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,size,modifiedTime`;
+    ? `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,name,size,md5Checksum,modifiedTime`
+    : `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,size,md5Checksum,modifiedTime`;
 
   const res = await new Promise<{
     id: string;
     name: string;
     size?: string;
+    md5Checksum?: string;
     modifiedTime?: string;
   }>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const onAbort = () => xhr.abort();
+    if (signal) {
+      if (signal.aborted) {
+        reject(new DOMException("Envio cancelado pelo usuário.", "AbortError"));
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+
     xhr.open(method, uploadUrl);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("Content-Type", `multipart/related; boundary=${boundary}`);
@@ -1141,6 +1267,7 @@ async function uploadBytesToDriveFolder(
       }
     };
     xhr.onload = () => {
+      cleanup();
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(
@@ -1148,6 +1275,7 @@ async function uploadBytesToDriveFolder(
               id: string;
               name: string;
               size?: string;
+              md5Checksum?: string;
               modifiedTime?: string;
             },
           );
@@ -1155,10 +1283,21 @@ async function uploadBytesToDriveFolder(
           reject(err);
         }
       } else {
-        reject(new Error(`Falha ao enviar para o Google Drive (${xhr.status})`));
+        reject(
+          new Error(formatDriveApiError(xhr.status, xhr.responseText ?? "", "enviar arquivo")),
+        );
       }
     };
-    xhr.onerror = () => reject(new Error("Erro de rede ao enviar arquivo para o Google Drive."));
+    xhr.onabort = () => {
+      cleanup();
+      reject(new DOMException("Envio cancelado pelo usuário.", "AbortError"));
+    };
+    xhr.onerror = () => {
+      cleanup();
+      reject(
+        new Error("Erro de rede ao enviar arquivo para o Google Drive. Verifique sua conexão."),
+      );
+    };
     xhr.send(new Blob([bodyBuffer]));
   });
 
@@ -1168,5 +1307,6 @@ async function uploadBytesToDriveFolder(
     name: res.name,
     sizeBytes: Number(res.size ?? bytes.byteLength) || bytes.byteLength,
     modifiedTime: res.modifiedTime ?? new Date().toISOString(),
+    md5Checksum: res.md5Checksum,
   };
 }

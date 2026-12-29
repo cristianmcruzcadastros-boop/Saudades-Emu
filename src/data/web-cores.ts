@@ -243,8 +243,26 @@ export function getWebSystemLoadProfile(systemId: string): WebCoreLoadProfile {
   return getWebCoreSpec(systemId).loadProfile;
 }
 
+export const DESKTOP_ONLY_HEAVY_SYSTEM_IDS = new Set<string>([
+  "ps2",
+  "gamecube",
+  "wii",
+  "wiiu",
+  "ps3",
+  "ps4",
+  "xbox",
+  "xbox-360",
+  "switch",
+  "3ds",
+  "psvita",
+]);
+
 export function isWebPlayableSystem(systemId: string): boolean {
   return getWebCoreSpec(systemId).mode === "web-wasm";
+}
+
+export function isDesktopOnlySystem(systemId: string): boolean {
+  return DESKTOP_ONLY_HEAVY_SYSTEM_IDS.has(systemId) || !isWebPlayableSystem(systemId);
 }
 
 export function listAllRegisteredSystemIds(): string[] {

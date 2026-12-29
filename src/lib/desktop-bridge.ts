@@ -420,8 +420,15 @@ export class RomCacheQuotaError extends Error {
 
 export function isQuotaExceededError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
+  if (err instanceof RomCacheQuotaError) return true;
   const e = err as { name?: unknown; code?: unknown; message?: unknown };
-  if (e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED") return true;
+  if (
+    e.name === "RomCacheQuotaError" ||
+    e.name === "QuotaExceededError" ||
+    e.name === "NS_ERROR_DOM_QUOTA_REACHED"
+  ) {
+    return true;
+  }
   if (e.code === 22 || e.code === 1014) return true;
   if (typeof e.message === "string" && /quota/i.test(e.message)) return true;
   return false;

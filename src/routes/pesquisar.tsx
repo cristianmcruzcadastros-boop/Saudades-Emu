@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { useOptionalContextualTour } from "@/components/nexo/ContextualTour";
 import { EmbeddedWebPlayer } from "@/components/nexo/EmbeddedWebPlayer";
 import { GameCoverTile } from "@/components/nexo/GameCoverTile";
 import { GameInfoModal } from "@/components/nexo/GameInfoModal";
@@ -684,6 +685,15 @@ function SearchPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [desktopRequired, driveDownloadState, launching, selectedTarget, webPlayerSession]);
 
+  const tour = useOptionalContextualTour();
+  useEffect(() => {
+    if (!tour) return;
+    const blocked = Boolean(
+      selectedTarget || webPlayerSession || launching || desktopRequired || driveDownloadState,
+    );
+    tour.maybeStartTour("search", { blocked });
+  }, [desktopRequired, driveDownloadState, launching, selectedTarget, tour, webPlayerSession]);
+
   const modalSystem = liveSelectedEntry?.system;
   const modalAllGamesInSystem = useMemo(() => {
     if (!modalSystem) return [];
@@ -720,7 +730,10 @@ function SearchPage() {
           aria-label="Pesquisa global"
           className="flex min-w-0 shrink-0 flex-col gap-[clamp(8px,min(1vw,1.45vh),18px)]"
         >
-          <div className="relative flex h-[clamp(44px,min(4.4vw,6.2vh),82px)] items-center rounded-[clamp(14px,min(1.4vw,2vh),24px)] border-2 border-white/20 bg-black/75 shadow-[0_14px_38px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-all duration-150 focus-within:border-brand focus-within:shadow-[0_0_32px_color-mix(in_oklab,var(--brand)_32%,transparent)]">
+          <div
+            data-tour="search-input"
+            className="relative flex h-[clamp(44px,min(4.4vw,6.2vh),82px)] items-center rounded-[clamp(14px,min(1.4vw,2vh),24px)] border-2 border-white/20 bg-black/75 shadow-[0_14px_38px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-all duration-150 focus-within:border-brand focus-within:shadow-[0_0_32px_color-mix(in_oklab,var(--brand)_32%,transparent)]"
+          >
             <Search
               className="pointer-events-none ml-[clamp(14px,min(1.5vw,2.2vh),28px)] h-[clamp(18px,min(1.6vw,2.3vh),32px)] w-[clamp(18px,min(1.6vw,2.3vh),32px)] shrink-0 text-brand"
               aria-hidden="true"
@@ -864,7 +877,10 @@ function SearchPage() {
         </section>
 
         {/* Main Content: Search Results OR Personalized Recommendations */}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[clamp(16px,min(2.2vw,3.2vh),44px)] overflow-y-auto pr-1">
+        <main
+          data-tour="search-results"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-[clamp(16px,min(2.2vw,3.2vh),44px)] overflow-y-auto pr-1"
+        >
           {hasActiveCriteria && searchOutput ? (
             <section aria-label="Resultados da pesquisa" className="flex flex-col gap-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">

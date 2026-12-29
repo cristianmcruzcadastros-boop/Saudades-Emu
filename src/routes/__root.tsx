@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
+import { ContextualTourProvider } from "@/components/nexo/ContextualTour";
 import { SaveConflictDialog } from "@/components/nexo/SaveConflictDialog";
 import { Toaster } from "@/components/ui/sonner";
 import { CloudSyncProvider } from "@/lib/cloud-sync";
@@ -152,9 +153,11 @@ function RootComponent() {
             <DatCatalogProvider>
               <CloudSyncProvider>
                 <EnrichmentProvider>
-                  <Outlet />
-                  <SaveConflictDialog />
-                  <Toaster position="top-center" theme="dark" />
+                  <ContextualTourProvider>
+                    <Outlet />
+                    <SaveConflictDialog />
+                    <Toaster position="top-center" theme="dark" />
+                  </ContextualTourProvider>
                 </EnrichmentProvider>
               </CloudSyncProvider>
             </DatCatalogProvider>

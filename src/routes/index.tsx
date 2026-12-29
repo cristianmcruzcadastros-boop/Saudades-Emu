@@ -5,9 +5,12 @@ import { toast } from "sonner";
 
 import { BrandBackground } from "@/components/nexo/BrandBackground";
 import { Clock } from "@/components/nexo/Clock";
+import { TourHelpButton, useOptionalContextualTour } from "@/components/nexo/ContextualTour";
 import { DemoModeBadge } from "@/components/nexo/DemoModeBadge";
+import { HeaderDriveButton } from "@/components/nexo/HeaderDriveButton";
 import { HintBar } from "@/components/nexo/HintBar";
 import { HomeModals, StandbyOverlay } from "@/components/nexo/HomeModals";
+import { WelcomeOverlay, hasSeenWelcome, markWelcomeSeen } from "@/components/nexo/WelcomeOverlay";
 import {
   isHubRouteParam,
   sanitizeHubReturnTo,
@@ -41,6 +44,11 @@ import {
 } from "@/lib/carousel-layout";
 import { useCloudSync } from "@/lib/cloud-sync";
 import { consoleStyle } from "@/lib/console-theme";
+import {
+  IS_DEMO_MODE,
+  getDemoInitialFavoriteSystemIds,
+  getDemoInitialRecentSystemIds,
+} from "@/lib/demo-mode";
 import { useLibrary } from "@/lib/library";
 import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
@@ -306,10 +314,41 @@ function Home() {
   const routeSearch = Route.useSearch();
   const urlHub = routeSearch?.hub;
   const returnTo = routeSearch?.returnTo;
-  const { lastSystemId, setLastSystemId } = useLibrary();
-  const { settings, isFavoriteSystem, toggleFavoriteSystem, recordVisitedSystem } =
-    usePreferences();
-  const { activeConflict } = useCloudSync();
+  const {
+    games,
+    ready: libReady,
+    libraryMode,
+    isDemoActive,
+    hasUserBackup,
+    enterDemoMode,
+    exitDemoMode,
+    startEmpty,
+    lastSystemId,
+    setLastSystemId,
+  } = useLibrary();
+  const {
+    settings,
+    favoriteSystemIds,
+    recentSystemIds,
+    isFavoriteSystem,
+    toggleFavoriteSystem,
+    recordVisitedSystem,
+    setSystemLists,
+  } = usePreferences();
+  const { activeConflict, connectGoogle } = useCloudSync();
+  const tour = useOptionalContextualTour();
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const [connectingWelcomeDrive, setConnectingWelcomeDrive] = useState(false);
+  const welcomeCheckedRef = useRef(false);
+
+  useEffect(() => {
+    if (!libReady || welcomeCheckedRef.current) return;
+    welcomeCheckedRef.current = true;
+    if (IS_DEMO_MODE) return;
+    if (libraryMode === "empty" && games.length === 0 && !hasSeenWelcome()) {
+      setWelcomeOpen(true);
+    }
+  }, [games.length, libReady, libraryMode]);
 
   const initialSystem = lastSystemId ? getSystem(lastSystemId) : undefined;
   const [stage, setStage] = useState<Stage>(() =>
@@ -339,6 +378,70 @@ function Home() {
   }
   const effectiveOpenModal: TopMenuId | null = localModal ?? urlHub ?? null;
   const [standby, setStandby] = useState(false);
+
+  useEffect(() => {
+    if (!libReady || !tour) return;
+    if (welcomeOpen || effectiveOpenModal !== null || standby || Boolean(activeConflict)) return;
+    tour.maybeStartTour("home");
+  }, [activeConflict, effectiveOpenModal, libReady, standby, tour, welcomeOpen]);
+
+  const handleToggleRuntimeDemo = useCallback(() => {
+    if (IS_DEMO_MODE) return;
+    if (isDemoActive) {
+      const restored = exitDemoMode();
+      setSystemLists(restored?.favoriteSystemIds ?? [], restored?.recentSystemIds ?? []);
+      toast("Modo Demonstração encerrado", {
+        description: restored
+          ? "Sua biblioteca pessoal foi restaurada com segurança."
+          : "Biblioteca limpa e pronta para seus jogos.",
+      });
+    } else {
+      enterDemoMode({ favoriteSystemIds, recentSystemIds });
+      setSystemLists(getDemoInitialFavoriteSystemIds(true), getDemoInitialRecentSystemIds(true));
+      toast("Modo Demonstração ativado", {
+        description: "Vitrine de exemplo carregada. Seus dados reais ficam protegidos.",
+      });
+    }
+  }, [
+    enterDemoMode,
+    exitDemoMode,
+    favoriteSystemIds,
+    isDemoActive,
+    recentSystemIds,
+    setSystemLists,
+  ]);
+
+  const handleWelcomeExploreDemo = useCallback(() => {
+    markWelcomeSeen();
+    setWelcomeOpen(false);
+    enterDemoMode({ favoriteSystemIds, recentSystemIds });
+    setSystemLists(getDemoInitialFavoriteSystemIds(true), getDemoInitialRecentSystemIds(true));
+    toast("Modo Demonstração ativado", {
+      description: "Explore jogos, favoritos e histórico de exemplo.",
+    });
+  }, [enterDemoMode, favoriteSystemIds, recentSystemIds, setSystemLists]);
+
+  const handleWelcomeConnectDrive = useCallback(async () => {
+    setConnectingWelcomeDrive(true);
+    const ok = await connectGoogle();
+    setConnectingWelcomeDrive(false);
+    if (ok) {
+      markWelcomeSeen();
+      setWelcomeOpen(false);
+    }
+  }, [connectGoogle]);
+
+  const handleWelcomeStartEmpty = useCallback(() => {
+    markWelcomeSeen();
+    setWelcomeOpen(false);
+    startEmpty();
+  }, [startEmpty]);
+
+  const handleWelcomeViewTour = useCallback(() => {
+    markWelcomeSeen();
+    setWelcomeOpen(false);
+    tour?.openTour("home", { force: true });
+  }, [tour]);
 
   const safeConsoleIndex =
     mainCarouselCards.length > 0 ? wrapIndex(consoleIndex, mainCarouselCards.length) : 0;
@@ -669,22 +772,25 @@ function Home() {
         customBackground={stage === "consoles" ? activeThemeTarget.background : undefined}
       />
 
-      <TopMenuBar
-        focused={focusZone === "top"}
-        activeIndex={topIndex}
-        openModal={effectiveOpenModal}
-        onSelectIndex={(i) => {
-          setTopIndex(i);
-          setFocusZone("top");
-        }}
-        onOpenModal={handleOpenModal}
-        onBack={stage === "consoles" ? returnToCategories : undefined}
-        backLabel="Voltar para categorias"
-      />
+      <div data-tour="home-topbar">
+        <TopMenuBar
+          focused={focusZone === "top"}
+          activeIndex={topIndex}
+          openModal={effectiveOpenModal}
+          onSelectIndex={(i) => {
+            setTopIndex(i);
+            setFocusZone("top");
+          }}
+          onOpenModal={handleOpenModal}
+          onBack={stage === "consoles" ? returnToCategories : undefined}
+          backLabel="Voltar para categorias"
+        />
+      </div>
 
       {/* Center Stage: Categories (Consoles, Portátil, Arcade) -> Consoles */}
       <main
         ref={stageRef}
+        data-tour="home-carousel"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPointerDrag}
@@ -760,7 +866,7 @@ function Home() {
       {/* Bottom Symmetrical 3-Column Footer: Counter left, HintBar strictly centered, Clock right */}
       <footer className="flex flex-col items-center gap-2 px-[clamp(14px,min(2.4vw,3.4vh),52px)] pb-[clamp(14px,min(2.4vw,3.4vh),52px)] sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-[clamp(10px,min(1.2vw,1.8vh),24px)]">
         <div className="flex w-full items-center justify-between sm:contents">
-          <div className="flex items-center gap-3 sm:order-1 sm:justify-self-start">
+          <div className="flex flex-wrap items-center gap-2 sm:order-1 sm:justify-self-start">
             {stage === "consoles" && mainDisplayList.length > 0 && (
               <span
                 data-testid="carousel-counter"
@@ -769,7 +875,38 @@ function Home() {
                 {formatLogicalCounter(safeConsoleIndex, mainDisplayList.length)}
               </span>
             )}
-            <DemoModeBadge />
+            <div data-tour="home-footer-actions" className="flex items-center gap-1.5">
+              {IS_DEMO_MODE ? (
+                <DemoModeBadge active />
+              ) : isDemoActive ? (
+                <button
+                  type="button"
+                  data-testid="toggle-demo-mode-btn"
+                  onClick={handleToggleRuntimeDemo}
+                  title={
+                    hasUserBackup
+                      ? "Voltar para sua biblioteca pessoal salva"
+                      : "Limpar vitrine de demonstração"
+                  }
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 text-[10px] font-semibold tracking-wider text-amber-200 uppercase backdrop-blur-md transition-colors hover:bg-amber-500/25"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                  <span>Sair da demonstração</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="toggle-demo-mode-btn"
+                  onClick={handleToggleRuntimeDemo}
+                  title="Explorar vitrine com jogos de exemplo sem perder seus dados"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2.5 text-[10px] font-medium tracking-wider text-white/75 uppercase backdrop-blur-md transition-colors hover:border-brand/70 hover:bg-brand/15 hover:text-white"
+                >
+                  <span>Demonstração</span>
+                </button>
+              )}
+              <HeaderDriveButton showLabel onClick={() => handleOpenModal("config")} />
+              <TourHelpButton screenId="home" />
+            </div>
           </div>
 
           <div className="sm:order-3 sm:justify-self-end">
@@ -801,6 +938,15 @@ function Home() {
       {standby && (
         <StandbyOverlay activeSystem={activeThemeTarget} onWake={() => setStandby(false)} />
       )}
+
+      <WelcomeOverlay
+        open={welcomeOpen && effectiveOpenModal === null && !standby}
+        connectingDrive={connectingWelcomeDrive}
+        onExploreDemo={handleWelcomeExploreDemo}
+        onConnectDrive={() => void handleWelcomeConnectDrive()}
+        onStartEmpty={handleWelcomeStartEmpty}
+        onViewTour={handleWelcomeViewTour}
+      />
     </div>
   );
 }

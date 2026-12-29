@@ -104,6 +104,7 @@ vi.mock("@/lib/emulator-manager", () => ({
 }));
 
 vi.mock("@/lib/cloud-sync", () => ({
+  useOptionalCloudSync: () => null,
   useCloudSync: () => ({
     isConnected: false,
     isSyncing: false,

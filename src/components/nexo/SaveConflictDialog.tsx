@@ -84,6 +84,7 @@ export function SaveConflictDialog() {
       <DialogContent
         style={sys ? consoleStyle(sys) : undefined}
         data-gamepad-nav-ignore="true"
+        data-save-conflict-dialog="true"
         overlayClassName="z-[69]"
         className="z-[70] max-w-xl border-brand/55 bg-popover/95 backdrop-blur-xl"
       >

@@ -34,8 +34,10 @@ import { toast } from "sonner";
 import { Clock } from "@/components/nexo/Clock";
 import { ConnectRomsModal } from "@/components/nexo/ConnectRomsModal";
 import { ConsoleBackground } from "@/components/nexo/ConsoleBackground";
+import { TourHelpButton, useOptionalContextualTour } from "@/components/nexo/ContextualTour";
 import { EmbeddedWebPlayer } from "@/components/nexo/EmbeddedWebPlayer";
 import { EmulatorConfigDialog } from "@/components/nexo/EmulatorConfigTab";
+import { HeaderDriveButton } from "@/components/nexo/HeaderDriveButton";
 import { GameCoverTile } from "@/components/nexo/GameCoverTile";
 import { GameDialog } from "@/components/nexo/GameDialog";
 import { GameGallery, type GameGalleryStepCommand } from "@/components/nexo/GameGallery";
@@ -66,7 +68,12 @@ import { getDatSource } from "@/data/dat-sources";
 import { getEmulatorForSystem } from "@/data/emulators";
 import { buildLibretroArtUrls } from "@/data/seed-art";
 import { CATEGORIES, getSystem } from "@/data/systems";
-import { getDesktopCompanionContract, getWebCoreSpec, isWebPlayableSystem } from "@/data/web-cores";
+import {
+  getDesktopCompanionContract,
+  getWebCoreSpec,
+  isDesktopOnlySystem,
+  isWebPlayableSystem,
+} from "@/data/web-cores";
 import { useControls } from "@/hooks/use-controls";
 import { scanFolderViaAgent, useDesktopAgent } from "@/lib/agent-client";
 import { useCloudSync } from "@/lib/cloud-sync";
@@ -231,6 +238,7 @@ function SystemPage() {
   const [typeAheadBadge, setTypeAheadBadge] = useState<string | null>(null);
   const [emuConfigOpen, setEmuConfigOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const tour = useOptionalContextualTour();
   const [launching, setLaunching] = useState<Game | null>(null);
   const [launchingViaAgent, setLaunchingViaAgent] = useState(false);
   const [fpsRevision, setFpsRevision] = useState(0);
@@ -244,8 +252,10 @@ function SystemPage() {
     pct: number;
     received: number;
     total: number;
+    error?: string | undefined;
   } | null>(null);
   const driveDownloadSessionRef = useRef(0);
+  const driveDownloadAbortRef = useRef<AbortController | null>(null);
   const [desktopRequiredGame, setDesktopRequiredGame] = useState<Game | null>(null);
   const [focusZone, setFocusZone] = useState<FocusZone>("covers");
   const [galleryFullscreenOpen, setGalleryFullscreenOpen] = useState(false);
@@ -608,6 +618,8 @@ function SystemPage() {
 
   const webCoreSpec = useMemo(() => getWebCoreSpec(system.id), [system.id]);
   const desktopCompanion = useMemo(() => getDesktopCompanionContract(), []);
+  const isPcExclusiveSystem =
+    isDesktopOnlySystem(system.id) && !bridge.isElectron && !agent.connected;
   const currentRoutingDecision = useMemo(() => {
     if (!current) return null;
     const measuredSystemFps = fpsRevision >= 0 ? readSystemFpsAverage(system.id) : null;
@@ -655,36 +667,49 @@ function SystemPage() {
 
         if (!romBytes && target.driveFileId && cloud.downloadDriveRomToCache) {
           const dlId = ++driveDownloadSessionRef.current;
+          driveDownloadAbortRef.current?.abort();
+          const controller = new AbortController();
+          driveDownloadAbortRef.current = controller;
           setDriveDownloadState({
             game: target,
             pct: 5,
             received: 0,
             total: target.fileSize ?? target.romSizeBytes ?? 0,
           });
-          const cached = await cloud.downloadDriveRomToCache(target, (pct, received, total) => {
-            if (driveDownloadSessionRef.current !== dlId) return;
-            setDriveDownloadState({ game: target, pct, received, total });
-          });
+          const cached = await cloud.downloadDriveRomToCache(
+            target,
+            (pct, received, total) => {
+              if (driveDownloadSessionRef.current !== dlId) return;
+              setDriveDownloadState({ game: target, pct, received, total });
+            },
+            controller.signal,
+          );
           if (driveDownloadSessionRef.current !== dlId) return;
+          if (driveDownloadAbortRef.current === controller) {
+            driveDownloadAbortRef.current = null;
+          }
           setDriveDownloadState(null);
           romBytes = bridge.readCachedRomBytes
             ? await bridge.readCachedRomBytes({ gameId: target.id, localPath: cached.localPath })
             : await bridge.readLocalFileBytes(cached.localPath);
         } else if (!romBytes && target.romUrl) {
           const dlId = ++driveDownloadSessionRef.current;
+          driveDownloadAbortRef.current?.abort();
+          const controller = new AbortController();
+          driveDownloadAbortRef.current = controller;
           setDriveDownloadState({
             game: target,
             pct: 15,
             received: 0,
             total: target.romSizeBytes ?? 0,
           });
-          const res = await fetch(target.romUrl);
+          const res = await fetch(target.romUrl, { signal: controller.signal });
           if (!res.ok) {
             throw new Error(`Falha ao baixar ROM (${res.status}).`);
           }
           const downloaded = new Uint8Array(await res.arrayBuffer());
           if (driveDownloadSessionRef.current !== dlId) return;
-          const cached = await bridge.writeCachedRomBytes({
+          const cached = await (bridge.writeCachedRomBytesStrict ?? bridge.writeCachedRomBytes)({
             gameId: target.id,
             systemId: system.id,
             title: target.title,
@@ -693,6 +718,9 @@ function SystemPage() {
             cacheLimitBytes:
               settings.cacheLimitGb === null ? null : settings.cacheLimitGb * 1024 ** 3,
           });
+          if (driveDownloadAbortRef.current === controller) {
+            driveDownloadAbortRef.current = null;
+          }
           lib.setGameFields(target.id, {
             localRomPath: cached.localPath,
             romPath: cached.localPath,
@@ -723,10 +751,26 @@ function SystemPage() {
           romFileName,
         });
       } catch (err) {
-        setDriveDownloadState(null);
+        driveDownloadAbortRef.current = null;
+        if (err instanceof DOMException && err.name === "AbortError") {
+          setDriveDownloadState(null);
+          return;
+        }
+        const message =
+          err instanceof Error ? err.message : "Erro ao carregar ROM para execução no navegador.";
+        if (target.driveFileId || target.romUrl) {
+          setDriveDownloadState({
+            game: target,
+            pct: 0,
+            received: 0,
+            total: target.fileSize ?? target.romSizeBytes ?? 0,
+            error: message,
+          });
+        } else {
+          setDriveDownloadState(null);
+        }
         toast.error("Não foi possível preparar a ROM", {
-          description:
-            err instanceof Error ? err.message : "Erro ao carregar ROM para execução no navegador.",
+          description: message,
         });
       }
     },
@@ -1730,6 +1774,24 @@ function SystemPage() {
     </div>
   );
 
+  const consoleTourBlocked = Boolean(
+    dialog ||
+    scanModal.step !== "closed" ||
+    connectRomsOpen ||
+    infoOpen ||
+    emuConfigOpen ||
+    controlsOpen ||
+    launching ||
+    webPlayerSession ||
+    driveDownloadState ||
+    desktopRequiredGame ||
+    galleryFullscreenOpen,
+  );
+  useEffect(() => {
+    if (!tour || !lib.ready) return;
+    tour.maybeStartTour("console", { blocked: consoleTourBlocked });
+  }, [consoleTourBlocked, lib.ready, tour]);
+
   return (
     <div
       style={consoleStyle(system)}
@@ -1761,7 +1823,14 @@ function SystemPage() {
               className="h-[clamp(20px,min(3vw,4.5vh),72px)] w-[clamp(20px,min(3vw,4.5vh),72px)] transition-transform group-hover:-translate-x-0.5"
             />
           </button>
-          <div className="flex items-center gap-[clamp(10px,min(1.4vw,2vh),24px)] leading-none">
+          <div className="flex items-center gap-[clamp(8px,min(1.1vw,1.6vh),20px)] leading-none">
+            <HeaderDriveButton
+              size="header"
+              onClick={() =>
+                navigate({ to: "/", search: { hub: "config", returnTo: `/sistema/${system.id}` } })
+              }
+            />
+            <TourHelpButton screenId="console" size="header" />
             <Clock />
             <Logo variant="mark" size="compact" />
           </div>
@@ -1769,6 +1838,7 @@ function SystemPage() {
 
         {/* LEFT COLUMN: Top-Left Back Button + Masked Fluid Cover Shelf + 2-Row Action & Search Block (lg+) */}
         <aside
+          data-tour="console-shelf"
           onMouseEnter={() => {
             pointerInCoversOrLetterRef.current = true;
             if (focusZone !== "letter") activateZone("covers");
@@ -2132,10 +2202,22 @@ function SystemPage() {
             className="flex flex-wrap items-start justify-between gap-3 lg:min-h-[clamp(46px,min(6.8vw,10.2vh),170px)] lg:flex-nowrap lg:items-end"
           >
             {/* Compact system title on < lg */}
-            <div className="flex w-full items-baseline justify-between gap-2 lg:hidden">
-              <h1 className="text-glow truncate font-display text-xl font-bold text-white">
-                {system.name}
-              </h1>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 lg:hidden">
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="text-glow truncate font-display text-xl font-bold text-white">
+                  {system.name}
+                </h1>
+                {isPcExclusiveSystem && (
+                  <span
+                    data-testid="system-pc-only-badge-mobile"
+                    title="Metadados, capa, saves e ROM podem ficar no Google Drive, mas executar este console exige emulador nativo no PC."
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
+                  >
+                    <Monitor className="h-3 w-3" />
+                    Exclusivo PC
+                  </span>
+                )}
+              </div>
               <span className="shrink-0 font-display text-[10px] uppercase tracking-[0.22em] text-brand">
                 {CATEGORIES[system.category].label} · {system.maker} · {system.year}
               </span>
@@ -2368,7 +2450,10 @@ function SystemPage() {
                   ))}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-[clamp(5px,0.45vw,9px)]">
+                <div
+                  data-tour="console-actions"
+                  className="flex shrink-0 items-center gap-[clamp(5px,0.45vw,9px)]"
+                >
                   <Button
                     type="button"
                     variant="console"
@@ -2676,8 +2761,20 @@ function SystemPage() {
               </div>
             </div>
 
-            {/* Top-Right: Clock + Reduced S Mark Logo (lg+) */}
-            <div className="ml-auto hidden min-h-[clamp(46px,min(6.8vw,10.2vh),170px)] shrink-0 items-center gap-[clamp(14px,min(1.6vw,2.4vh),32px)] leading-none lg:flex">
+            {/* Top-Right: Drive + Tour + Clock + Reduced S Mark Logo (lg+) */}
+            <div className="ml-auto hidden min-h-[clamp(46px,min(6.8vw,10.2vh),170px)] shrink-0 items-center gap-[clamp(10px,min(1.2vw,1.8vh),24px)] leading-none lg:flex">
+              <div className="flex items-center gap-[clamp(6px,min(0.8vw,1.2vh),14px)]">
+                <HeaderDriveButton
+                  size="header"
+                  onClick={() =>
+                    navigate({
+                      to: "/",
+                      search: { hub: "config", returnTo: `/sistema/${system.id}` },
+                    })
+                  }
+                />
+                <TourHelpButton screenId="console" size="header" />
+              </div>
               <Clock />
               <Logo variant="mark" size="compact" />
             </div>
@@ -2714,6 +2811,7 @@ function SystemPage() {
           {/* Expanded Gameplay Showcase occupying remaining vertical height down to bottom console line */}
           <div
             data-testid="system-gallery-frame"
+            data-tour="console-hero"
             onMouseEnter={() => activateZone("covers")}
             onClick={() => activateZone("covers", true)}
             className="flex min-h-0 flex-1 flex-col"
@@ -2736,6 +2834,16 @@ function SystemPage() {
             data-testid="system-bottom-identity"
             className="hidden h-[clamp(38px,2.7vw,48px)] shrink-0 items-center justify-end gap-[clamp(10px,0.9vw,16px)] lg:flex"
           >
+            {isPcExclusiveSystem && (
+              <span
+                data-testid="system-pc-only-badge"
+                title="Metadados, capa, saves e ROM podem ficar no Google Drive, mas executar este console exige emulador nativo no PC."
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-[clamp(10px,0.62vw,12px)] font-semibold text-amber-200 backdrop-blur-md"
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                Exclusivo PC
+              </span>
+            )}
             <span className="rounded-md border border-brand/35 bg-black/55 px-[clamp(8px,0.7vw,14px)] py-[clamp(4px,0.4vh,7px)] font-display text-[clamp(9px,0.62vw,12px)] uppercase tracking-[0.22em] text-brand backdrop-blur-md">
               {CATEGORIES[system.category].label} · {system.maker} · {system.year}
             </span>
@@ -3101,6 +3209,8 @@ function SystemPage() {
         onOpenChange={(open) => {
           if (!open) {
             driveDownloadSessionRef.current += 1;
+            driveDownloadAbortRef.current?.abort();
+            driveDownloadAbortRef.current = null;
             setDriveDownloadState(null);
           }
         }}
@@ -3111,35 +3221,60 @@ function SystemPage() {
         >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 font-display text-lg text-white">
-              <Loader2 className="h-5 w-5 animate-spin text-brand" />
-              Baixando ROM sob demanda
+              {driveDownloadState?.error ? (
+                <Cloud className="h-5 w-5 text-rose-300" />
+              ) : (
+                <Loader2 className="h-5 w-5 animate-spin text-brand" />
+              )}
+              {driveDownloadState?.error ? "Falha ao baixar ROM" : "Baixando ROM sob demanda"}
             </DialogTitle>
             <DialogDescription>
               {driveDownloadState?.game.title} · cache local no navegador para próximas execuções.
             </DialogDescription>
           </DialogHeader>
-          {driveDownloadState && (
-            <div className="grid gap-3 py-2">
-              <Progress value={driveDownloadState.pct} className="h-2" />
-              <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-                <span>{driveDownloadState.pct}% concluído</span>
-                <span>
-                  {formatBytes(driveDownloadState.received)} /{" "}
-                  {driveDownloadState.total > 0 ? formatBytes(driveDownloadState.total) : "—"}
-                </span>
-              </div>
+          {driveDownloadState?.error ? (
+            <div className="rounded-xl border border-rose-400/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+              {driveDownloadState.error}
             </div>
+          ) : (
+            driveDownloadState && (
+              <div className="grid gap-3 py-2">
+                <Progress value={driveDownloadState.pct} className="h-2" />
+                <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                  <span>{driveDownloadState.pct}% concluído</span>
+                  <span>
+                    {formatBytes(driveDownloadState.received)} /{" "}
+                    {driveDownloadState.total > 0 ? formatBytes(driveDownloadState.total) : "—"}
+                  </span>
+                </div>
+              </div>
+            )
           )}
-          <DialogFooter>
+          <DialogFooter className="gap-2">
+            {driveDownloadState?.error && (
+              <Button
+                type="button"
+                variant="brand"
+                onClick={() => {
+                  const retryTarget = driveDownloadState.game;
+                  setDriveDownloadState(null);
+                  void openWebPlayerForGame(retryTarget);
+                }}
+              >
+                Tentar novamente
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
               onClick={() => {
                 driveDownloadSessionRef.current += 1;
+                driveDownloadAbortRef.current?.abort();
+                driveDownloadAbortRef.current = null;
                 setDriveDownloadState(null);
               }}
             >
-              Cancelar
+              {driveDownloadState?.error ? "Fechar" : "Cancelar"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3164,7 +3299,7 @@ function SystemPage() {
             <DialogDescription>
               {isWebPlayableSystem(system.id)
                 ? `Este jogo está configurado para executar nativamente no PC via SAUDADES Desktop (${emulator?.name ?? "Emulador PC"}).`
-                : `${system.name} (${emulator?.name ?? webCoreSpec.label}) exige emulação nativa no PC e não roda diretamente no navegador.`}
+                : `${system.name} (${emulator?.name ?? webCoreSpec.label}) exige emulação nativa no PC e não roda diretamente no navegador. Metadados, capas, saves e a ROM ainda podem ficar salvos no Google Drive.`}
             </DialogDescription>
           </DialogHeader>
 

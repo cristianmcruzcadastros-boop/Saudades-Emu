@@ -24,12 +24,15 @@ import {
   ShieldCheck,
   Star,
   Trash2,
+  Upload,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import sddsLogo from "@/assets/sdds-logo.png";
 import { ControllerConfigModal } from "@/components/nexo/ControllerConfigModal";
+import { useOptionalContextualTour } from "@/components/nexo/ContextualTour";
 import { EmulatorConfigPanel } from "@/components/nexo/EmulatorConfigTab";
 import { HubScreenHeader, type HubScreenId } from "@/components/nexo/HubScreenHeader";
 import { MediaScraperTab } from "@/components/nexo/MediaScraperTab";
@@ -57,9 +60,14 @@ import { useDatCatalog, type VerificationRunSummary } from "@/lib/dat-catalog";
 import { IS_DEMO_MODE } from "@/lib/demo-mode";
 import { formatBytes, getDesktopBridge } from "@/lib/desktop-bridge";
 import { useEmulatorManager } from "@/lib/emulator-manager";
-import { clearDriveFolderCache } from "@/lib/google-drive";
+import { clearDriveFolderCache, LARGE_ROM_WARNING_BYTES } from "@/lib/google-drive";
 import { useLibrary } from "@/lib/library";
-import { countBySystem, formatPlayTime, type SaveConflictPolicy } from "@/lib/library-core";
+import {
+  countBySystem,
+  formatPlayTime,
+  hasLocalRomCopy,
+  type SaveConflictPolicy,
+} from "@/lib/library-core";
 import { useModalGamepadNavigation } from "@/lib/modal-gamepad-nav";
 import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
@@ -106,6 +114,12 @@ export function HomeModals({
     openModal === "history";
 
   useModalGamepadNavigation(isHubModal);
+  const tour = useOptionalContextualTour();
+
+  useEffect(() => {
+    if (!isHubModal || !tour) return;
+    tour.maybeStartTour(openModal);
+  }, [isHubModal, openModal, tour]);
 
   useEffect(() => {
     if (!isHubModal || openModal === "controls") return;
@@ -233,7 +247,7 @@ function SettingsPanel({
 }) {
   const { settings, updateSettings, setBiosLink, removePcLocalFolder, resetPreferences } =
     usePreferences();
-  const { resetToSamples } = useLibrary();
+  const { games, resetToSamples } = useLibrary();
   const emuMgr = useEmulatorManager();
   const cloud = useCloudSync();
   const dat = useDatCatalog();
@@ -248,10 +262,27 @@ function SettingsPanel({
   const [emuSubTab, setEmuSubTab] = useState<"config" | "downloads" | "bios">("config");
   const [confirmReset, setConfirmReset] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [clearingRomCache, setClearingRomCache] = useState(false);
   const [connectingGoogle, setConnectingGoogle] = useState(false);
   const [selectedDatSystem, setSelectedDatSystem] = useState<string>(SYSTEMS[0]?.id ?? "nes");
   const [lastVerifySummary, setLastVerifySummary] = useState<VerificationRunSummary | null>(null);
   const datFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const pendingUploadGames = useMemo(
+    () =>
+      games.filter((g) => {
+        if (g.availability === "missing" || g.driveFileId) return false;
+        return hasLocalRomCopy(g) && Boolean(g.localRomPath ?? g.romPath);
+      }),
+    [games],
+  );
+  const largePendingUploadCount = useMemo(
+    () =>
+      pendingUploadGames.filter(
+        (g) => (g.fileSize ?? g.romSizeBytes ?? 0) > LARGE_ROM_WARNING_BYTES,
+      ).length,
+    [pendingUploadGames],
+  );
 
   const biosSystems = useMemo(() => SYSTEMS.filter((s) => systemNeedsBios(s.id)), []);
 
@@ -288,6 +319,7 @@ function SettingsPanel({
         <nav
           role="tablist"
           aria-label="Seções de configuração"
+          data-tour="config-tabs"
           onKeyDown={(e) => {
             const order: ("general" | "emulators" | "cloud" | "catalog" | "scraper")[] = [
               "general",
@@ -433,6 +465,7 @@ function SettingsPanel({
         {/* Right Main Panel (Open Canvas, Internal Scroll) */}
         <div
           data-testid="settings-content-scroll"
+          data-tour="config-content"
           className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2"
         >
           <div className="w-full max-w-[min(1360px,100%)] pb-8">
@@ -813,7 +846,7 @@ function SettingsPanel({
                     <div className="text-xs text-white/55 tabular-nums">
                       {cloud.lastSyncAt
                         ? `Última sincronização: ${new Date(cloud.lastSyncAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
-                        : "Estrutura padrão: /SAUDADES/roms/, /SAUDADES/bios/, /SAUDADES/saves/ e library.json"}
+                        : "Estrutura padrão: /SAUDADES/{roms,saves,bios,covers,config}/ e config/library.json"}
                       {cloud.pendingSavesCount > 0 && (
                         <span className="ml-2 font-semibold text-amber-400">
                           · {cloud.pendingSavesCount} save(s) aguardando internet
@@ -829,6 +862,174 @@ function SettingsPanel({
                     >
                       <RefreshCw className={cn("h-3.5 w-3.5", cloud.isSyncing && "animate-spin")} />
                       {cloud.isSyncing ? "Sincronizando…" : "Sincronizar biblioteca agora"}
+                    </Button>
+                  </div>
+                </section>
+
+                {/* Envio manual de ROMs em fila e cache local */}
+                <section className="grid gap-3 pb-6 border-b border-white/10">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
+                        Envio de ROMs e cache local
+                      </h3>
+                      <p className="mt-0.5 text-xs text-white/55">
+                        Nenhuma ROM é enviada automaticamente. Envie suas ROMs locais sob demanda
+                        para jogar no celular ou em outro PC, e limpe o cache local quando quiser
+                        liberar espaço (saves e arquivos no Drive permanecem intactos).
+                      </p>
+                    </div>
+                  </div>
+
+                  {largePendingUploadCount > 0 && (
+                    <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                      {largePendingUploadCount}{" "}
+                      {largePendingUploadCount === 1
+                        ? "jogo pendente passa de 100 MB."
+                        : "jogos pendentes passam de 100 MB."}{" "}
+                      O envio pode levar mais tempo dependendo da sua conexão.
+                    </p>
+                  )}
+
+                  {cloud.romUploadQueue &&
+                    (cloud.romUploadQueue.active || cloud.romUploadQueue.total > 0) && (
+                      <div
+                        data-testid="batch-rom-upload-progress"
+                        className="grid gap-2.5 rounded-xl border border-white/12 bg-black/35 p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-white tabular-nums">
+                            {cloud.romUploadQueue.active
+                              ? `Enviando ${
+                                  cloud.romUploadQueue.completed +
+                                  cloud.romUploadQueue.skipped +
+                                  cloud.romUploadQueue.failed +
+                                  1
+                                } de ${cloud.romUploadQueue.total}`
+                              : cloud.romUploadQueue.cancelled
+                                ? "Envio cancelado"
+                                : "Fila de envio concluída"}
+                          </span>
+                          <span className="text-white/60 tabular-nums">
+                            {cloud.romUploadQueue.completed} enviada(s)
+                            {cloud.romUploadQueue.skipped > 0
+                              ? ` · ${cloud.romUploadQueue.skipped} já no Drive`
+                              : ""}
+                            {cloud.romUploadQueue.failed > 0
+                              ? ` · ${cloud.romUploadQueue.failed} falha(s)`
+                              : ""}
+                          </span>
+                        </div>
+                        <Progress
+                          value={Math.round(
+                            ((cloud.romUploadQueue.completed +
+                              cloud.romUploadQueue.skipped +
+                              cloud.romUploadQueue.failed) /
+                              Math.max(1, cloud.romUploadQueue.total)) *
+                              100,
+                          )}
+                          className="h-1.5 bg-white/10"
+                        />
+
+                        {cloud.romUploadQueue.active && cloud.romUploadQueue.currentTitle && (
+                          <div className="grid gap-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-white/70 tabular-nums">
+                              <span className="truncate">{cloud.romUploadQueue.currentTitle}</span>
+                              <span className="shrink-0">
+                                {cloud.romUploadQueue.currentPct}%
+                                {cloud.romUploadQueue.currentTotalBytes > 0
+                                  ? ` · ${formatBytes(cloud.romUploadQueue.currentSentBytes)} / ${formatBytes(cloud.romUploadQueue.currentTotalBytes)}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <Progress
+                              value={cloud.romUploadQueue.currentPct}
+                              className="h-1 bg-white/10"
+                            />
+                          </div>
+                        )}
+
+                        {cloud.romUploadQueue.errors.length > 0 && (
+                          <div className="grid gap-1.5 border-t border-white/10 pt-2">
+                            {cloud.romUploadQueue.errors.map((err) => (
+                              <div
+                                key={err.gameId}
+                                className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                              >
+                                <span className="text-rose-300">
+                                  <strong>{err.title}:</strong> {err.message}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={cloud.romUploadQueue?.active}
+                                  onClick={() => {
+                                    const g = games.find((item) => item.id === err.gameId);
+                                    if (g) void cloud.startBatchRomUpload?.([g]);
+                                  }}
+                                  className="cursor-pointer font-medium text-brand underline-offset-2 hover:underline disabled:opacity-50"
+                                >
+                                  Tentar novamente
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {cloud.romUploadQueue?.active ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="cancel-batch-rom-upload-btn"
+                        onClick={() => cloud.cancelBatchRomUpload?.()}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Cancelar envio
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="console"
+                        data-testid="start-batch-rom-upload-btn"
+                        disabled={!cloud.isConnected || pendingUploadGames.length === 0}
+                        onClick={() => void cloud.startBatchRomUpload?.()}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        Enviar biblioteca conectada para o Drive
+                        {pendingUploadGames.length > 0 ? ` (${pendingUploadGames.length})` : ""}
+                      </Button>
+                    )}
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="clear-local-rom-cache-btn"
+                      disabled={clearingRomCache}
+                      onClick={async () => {
+                        setClearingRomCache(true);
+                        try {
+                          const res = cloud.clearDownloadedRomCache
+                            ? await cloud.clearDownloadedRomCache()
+                            : { freedBytes: await emuMgr.clearGameCache() };
+                          toast("Cache local de ROMs limpo", {
+                            description: `${formatBytes(res.freedBytes)} liberados. Arquivos no Google Drive e saves foram mantidos.`,
+                          });
+                        } catch (err) {
+                          toast.error("Não foi possível limpar o cache de ROMs", {
+                            description: err instanceof Error ? err.message : undefined,
+                          });
+                        } finally {
+                          setClearingRomCache(false);
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {clearingRomCache ? "Limpando…" : "Limpar cache local de ROMs"}
                     </Button>
                   </div>
                 </section>
@@ -1491,7 +1692,7 @@ function FavoritesPanel({
           )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+        <div data-tour="favorites-grid" className="min-h-0 flex-1 overflow-y-auto pr-1">
           {favorites.length === 0 ? (
             <div className="grid h-full min-h-[260px] place-items-center rounded-2xl border border-dashed border-white/15 bg-black/45 px-6 py-12 text-center backdrop-blur-md">
               <div className="grid justify-items-center gap-3">
@@ -1616,7 +1817,10 @@ function HistoryPanel({
         onGoHome={onGoHome}
       />
 
-      <div className="mx-auto grid min-h-0 w-full max-w-[min(1840px,100%)] flex-1 grid-cols-1 gap-[clamp(14px,min(1.8vw,2.6vh),36px)] overflow-y-auto lg:grid-cols-[1.5fr_1fr] lg:overflow-hidden">
+      <div
+        data-tour="history-list"
+        className="mx-auto grid min-h-0 w-full max-w-[min(1840px,100%)] flex-1 grid-cols-1 gap-[clamp(14px,min(1.8vw,2.6vh),36px)] overflow-y-auto lg:grid-cols-[1.5fr_1fr] lg:overflow-hidden"
+      >
         {/* Left Block: Jogos Recentes */}
         <section className="flex min-h-[260px] min-w-0 flex-col gap-[clamp(10px,min(1vw,1.5vh),20px)] rounded-2xl border border-white/10 bg-black/55 p-[clamp(14px,min(1.5vw,2.2vh),30px)] backdrop-blur-md lg:min-h-0">
           <div className="flex shrink-0 items-center justify-between gap-2">

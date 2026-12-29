@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 
 import { Clock } from "@/components/nexo/Clock";
+import { TourHelpButton } from "@/components/nexo/ContextualTour";
+import { HeaderDriveButton } from "@/components/nexo/HeaderDriveButton";
 import { Logo } from "@/components/nexo/Logo";
 import { cn } from "@/lib/utils";
 
@@ -177,8 +179,14 @@ export function HubScreenHeader({
         )}
       </div>
 
-      {/* Right: Clock + S Mark Logo identical to sistema.$systemId.tsx */}
-      <div className="flex shrink-0 items-center justify-self-end gap-[clamp(10px,min(1.5vw,2.2vh),32px)] leading-none">
+      {/* Right: Optional Tour & Drive icons + Clock + S Mark Logo identical to sistema.$systemId.tsx */}
+      <div className="flex shrink-0 items-center justify-self-end gap-[clamp(8px,min(1.2vw,1.9vh),24px)] leading-none">
+        {!disableHomeNavigation && (
+          <div className="flex items-center gap-[clamp(6px,min(0.8vw,1.2vh),14px)]">
+            <HeaderDriveButton size="header" onClick={() => onNavigateHub?.("config")} />
+            <TourHelpButton screenId={screenId} size="header" />
+          </div>
+        )}
         <div className="hidden md:block">
           <Clock />
         </div>

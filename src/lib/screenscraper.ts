@@ -1,4 +1,4 @@
-import { DEMO_EXTERNAL_SOURCE_MESSAGE, IS_DEMO_MODE } from "@/lib/demo-mode";
+import { DEMO_EXTERNAL_SOURCE_MESSAGE, isDemoModeActive } from "@/lib/demo-mode";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 
 export const SCREENSCRAPER_URLS = {
@@ -772,7 +772,7 @@ export function extractScreenScraperJeuData(
 }
 
 export async function getScreenScraperStatus(): Promise<ScreenScraperStatusResult> {
-  if (IS_DEMO_MODE) {
+  if (isDemoModeActive()) {
     return { configured: false };
   }
   const bridge = getDesktopBridge();
@@ -802,7 +802,7 @@ export async function testScreenScraperCredentials(params: {
   username: string;
   password: string;
 }): Promise<ScreenScraperTestResult> {
-  if (IS_DEMO_MODE) {
+  if (isDemoModeActive()) {
     return {
       ok: false,
       status: "disconnected",

@@ -34,6 +34,14 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/lib/library", () => ({
   useLibrary: () => ({
+    games: [],
+    ready: true,
+    libraryMode: "user",
+    isDemoActive: false,
+    hasUserBackup: false,
+    enterDemoMode: vi.fn(),
+    exitDemoMode: vi.fn(() => null),
+    startEmpty: vi.fn(),
     lastSystemId: undefined,
     setLastSystemId: mockSetLastSystemId,
   }),
@@ -46,6 +54,9 @@ vi.mock("@/lib/preferences", () => ({
       confirmExit: false,
       animations: true,
     },
+    favoriteSystemIds: [],
+    recentSystemIds: [],
+    setSystemLists: vi.fn(),
     isFavoriteSystem: () => false,
     toggleFavoriteSystem: vi.fn(() => true),
     recordVisitedSystem: mockRecordVisitedSystem,
@@ -53,8 +64,10 @@ vi.mock("@/lib/preferences", () => ({
 }));
 
 vi.mock("@/lib/cloud-sync", () => ({
+  useOptionalCloudSync: () => null,
   useCloudSync: () => ({
     activeConflict: null,
+    connectGoogle: vi.fn(async () => false),
   }),
 }));
 

@@ -437,17 +437,17 @@ describe("Speedrun integration in EmbeddedWebPlayer and GameInfoModal", () => {
     const lastCall = onUpdateSpeedrun.mock.calls.at(-1)?.[1];
     expect(lastCall?.categories?.[0]?.splits).toEqual(["Fase A", "Fase B", "Chefe"]);
 
-    // Verify helper hook usage does not conflict with LibraryProvider
+    // Verify helper hook usage does not conflict with LibraryProvider (starts clean by default)
     function Probe() {
       const lib = useLibrary();
-      return <span data-testid="probe-count">{lib.games.length}</span>;
+      return <span data-testid="probe-count">{lib.ready ? lib.games.length : -1}</span>;
     }
     render(
       <LibraryProvider>
         <Probe />
       </LibraryProvider>,
     );
-    expect(Number(screen.getByTestId("probe-count").textContent)).toBeGreaterThan(0);
+    expect(Number(screen.getByTestId("probe-count").textContent)).toBe(0);
   });
 
   it("restarts the game and immediately starts counting from 00:00.00 when Resetar Run is triggered, and finishes without exiting on Encerrar Speedrun hotkey", async () => {

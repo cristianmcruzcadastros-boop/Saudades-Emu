@@ -172,6 +172,10 @@ interface PreferencesValue {
   mergeCloudControllerProfiles: (cloudProfiles: ControllerProfilesState) => void;
   mergeCloudPreferences: (cloudPrefs: CloudPreferencesPayload) => void;
   updateSpeedrunConfig: (patch: Partial<SpeedrunSettingsConfig>) => void;
+  setSystemLists: (
+    favoriteSystemIds: readonly string[],
+    recentSystemIds: readonly string[],
+  ) => void;
   resetPreferences: () => void;
 }
 
@@ -652,6 +656,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const setSystemLists = useCallback(
+    (nextFavorites: readonly string[], nextRecents: readonly string[]) => {
+      setFavoriteSystemIds([...new Set(nextFavorites)]);
+      setRecentSystemIds([...new Set(nextRecents)].slice(0, 12));
+    },
+    [],
+  );
+
   const resetPreferences = useCallback(() => {
     if (persistTimerRef.current !== null) {
       window.clearTimeout(persistTimerRef.current);
@@ -707,6 +719,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       mergeCloudControllerProfiles,
       mergeCloudPreferences,
       updateSpeedrunConfig,
+      setSystemLists,
       resetPreferences,
     }),
     [
@@ -742,6 +755,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       mergeCloudControllerProfiles,
       mergeCloudPreferences,
       updateSpeedrunConfig,
+      setSystemLists,
       resetPreferences,
     ],
   );

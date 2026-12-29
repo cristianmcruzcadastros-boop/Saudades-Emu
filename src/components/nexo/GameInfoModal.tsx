@@ -21,7 +21,9 @@ import {
   Timer,
   Trash2,
   Trophy,
+  Upload,
   Wrench,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -37,14 +39,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
 import type { VerifiedSource } from "@/data/dat-sources";
 import { buildLibretroArtUrls } from "@/data/seed-art";
 import type { GameSystem } from "@/data/systems";
+import { isDesktopOnlySystem } from "@/data/web-cores";
 import { useDesktopAgent } from "@/lib/agent-client";
+import { useOptionalCloudSync } from "@/lib/cloud-sync";
 import { consoleStyle } from "@/lib/console-theme";
 import type { DatGameEntry, DatVariantEntry } from "@/lib/dat-parser";
-import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { formatBytes, getDesktopBridge } from "@/lib/desktop-bridge";
 import { useOptionalEnrichment } from "@/lib/enrichment-orchestrator";
+import { LARGE_ROM_WARNING_BYTES } from "@/lib/google-drive";
 import {
   decideLaunchRoute,
   normalizeExecutionMode,
@@ -56,6 +62,7 @@ import {
   buildLaunchGameForVariant,
   cleanScreenshots,
   clearGameAchievements,
+  fileBaseName,
   formatPlayTime,
   hasLocalRomCopy,
   hasRomFile,
@@ -164,7 +171,17 @@ export function GameInfoModal({
   const { settings, setGameExecutionOverride, updateSpeedrunConfig } = usePreferences();
   const enrichment = useOptionalEnrichment();
   const library = useOptionalLibrary();
+  const cloud = useOptionalCloudSync();
   const [searchingMedia, setSearchingMedia] = useState(false);
+  const [uploadState, setUploadState] = useState<{
+    gameId: string;
+    active: boolean;
+    pct: number;
+    sent: number;
+    total: number;
+    error?: string | undefined;
+  } | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [galleryFullscreenOpen, setGalleryFullscreenOpen] = useState(false);
   const [galleryStep, setGalleryStep] = useState<GameGalleryStepCommand>({ seq: 0, delta: 1 });
   const [speedrunSetupOpen, setSpeedrunSetupOpen] = useState(false);
@@ -324,8 +341,71 @@ export function GameInfoModal({
   const isCloudOnly = isCloudOnlyGame(game);
   const hasLocalCopy = hasLocalRomCopy(game);
   const isPcLocal = !isCloudOnly && isPcLocalIndexedGame(game);
+  const isPcExclusive = isDesktopOnlySystem(system.id) && !bridge.isElectron && !agent.connected;
+  const isLargeRom = (game.fileSize ?? game.romSizeBytes ?? 0) > LARGE_ROM_WARNING_BYTES;
+  const canUploadToDrive = Boolean(
+    cloud?.isConnected && hasLocalCopy && !game.driveFileId && !isMissing,
+  );
+  const currentUpload = uploadState && uploadState.gameId === game.id ? uploadState : null;
   const isVerified = game.verificationStatus === "verified";
   const isHack = isGameHack(game);
+
+  const handleUploadToDrive = async () => {
+    if (!cloud?.uploadGameRomToCloud || currentUpload?.active) return;
+    const localPath = game.localRomPath ?? game.romPath;
+    if (!localPath) return;
+    const fileName = game.romFileName || fileBaseName(localPath) || `${game.id}.rom`;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    setUploadState({
+      gameId: game.id,
+      active: true,
+      pct: 2,
+      sent: 0,
+      total: game.fileSize ?? game.romSizeBytes ?? 0,
+    });
+    try {
+      const res = await cloud.uploadGameRomToCloud(
+        game.systemId,
+        fileName,
+        localPath,
+        (pct, sent, total) => {
+          if (controller.signal.aborted) return;
+          setUploadState({ gameId: game.id, active: true, pct, sent, total });
+        },
+        { signal: controller.signal, gameId: game.id },
+      );
+      setUploadState(null);
+      toast(
+        res.skippedDuplicate ? "ROM já existe no Google Drive" : "ROM enviada para o Google Drive",
+        {
+          description: res.skippedDuplicate
+            ? `${game.title} foi vinculada sem reenviar o arquivo.`
+            : `${fileName} (${formatBytes(res.sizeBytes)}) salvo em /SAUDADES/roms/.`,
+        },
+      );
+    } catch (err) {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+        setUploadState(null);
+        toast("Envio cancelado");
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : "Não foi possível enviar a ROM para o Google Drive.";
+      setUploadState({
+        gameId: game.id,
+        active: false,
+        pct: 0,
+        sent: 0,
+        total: game.fileSize ?? game.romSizeBytes ?? 0,
+        error: message,
+      });
+    } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
+    }
+  };
   const localAchOverride = localAchievementsMap[game.id];
   const activeAchievements: GameAchievement[] = isPersistedInLibrary
     ? (game.achievements ?? [])
@@ -737,6 +817,17 @@ export function GameInfoModal({
                     </span>
                   )}
 
+                  {isPcExclusive && (
+                    <span
+                      data-testid="game-info-pc-only-badge"
+                      title="Metadados, capa, saves e ROM podem ficar no Google Drive, mas executar este console exige emulador nativo no PC."
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200"
+                    >
+                      <Monitor className="h-3 w-3" />
+                      Exclusivo PC
+                    </span>
+                  )}
+
                   {isMissing && (
                     <span className="inline-flex items-center rounded-full border border-border bg-background/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                       Sem arquivo
@@ -930,6 +1021,26 @@ export function GameInfoModal({
                 </Button>
               )}
 
+              {canUploadToDrive && (
+                <Button
+                  type="button"
+                  variant="console"
+                  size="lg"
+                  disabled={Boolean(currentUpload?.active)}
+                  data-testid="game-info-upload-drive-btn"
+                  onClick={() => void handleUploadToDrive()}
+                >
+                  {currentUpload?.active ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
+                  {currentUpload?.active
+                    ? `Enviando… ${currentUpload.pct}%`
+                    : "Enviar para o Google Drive"}
+                </Button>
+              )}
+
               {hasLocalCopy && Boolean(game.driveFileId) && onRemoveLocalCache && (
                 <Button
                   type="button"
@@ -948,6 +1059,57 @@ export function GameInfoModal({
                 Voltar
               </Button>
             </div>
+
+            {currentUpload && (
+              <div
+                data-testid="game-info-upload-progress"
+                className="grid gap-2 rounded-lg border border-sky-400/35 bg-sky-500/10 px-3 py-2.5 text-xs"
+              >
+                {currentUpload.active ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-sky-100 tabular-nums">
+                        Enviando para o Google Drive… {currentUpload.pct}%
+                        {currentUpload.total > 0
+                          ? ` (${formatBytes(currentUpload.sent)} / ${formatBytes(currentUpload.total)})`
+                          : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => uploadAbortRef.current?.abort()}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-sky-200 hover:bg-white/10"
+                      >
+                        <X className="h-3 w-3" />
+                        Cancelar
+                      </button>
+                    </div>
+                    <Progress value={currentUpload.pct} className="h-1.5" />
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-rose-200">{currentUpload.error}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleUploadToDrive()}
+                    >
+                      Tentar novamente
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isLargeRom && (canUploadToDrive || isCloudOnly) && (
+              <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+                Arquivo grande ({formatBytes(game.fileSize ?? game.romSizeBytes ?? 0)} — acima de
+                100 MB).{" "}
+                {isCloudOnly
+                  ? "Use Wi-Fi e confira o espaço livre do navegador/celular antes de baixar."
+                  : "O envio para o Google Drive pode demorar dependendo da sua internet."}
+              </p>
+            )}
 
             {!isMissing && routingDecision && (
               <div

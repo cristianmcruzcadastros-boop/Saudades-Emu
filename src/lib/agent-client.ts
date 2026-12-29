@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
-import { DEMO_AGENT_MESSAGE, IS_DEMO_MODE } from "@/lib/demo-mode";
+import { DEMO_AGENT_MESSAGE, isDemoModeActive } from "@/lib/demo-mode";
 
 import type { DesktopPlatform, EmulatorSpec } from "@/data/emulators";
 import type { SerializedControllerProfilePayload } from "@/lib/controller-mapping";
@@ -383,7 +383,7 @@ async function fetchStatusOnPort(
 export async function probeDesktopAgent(
   options?: ProbeDesktopAgentOptions,
 ): Promise<AgentStatusSnapshot> {
-  if (IS_DEMO_MODE) {
+  if (isDemoModeActive()) {
     emitSnapshot({
       connected: false,
       paired: false,
@@ -1000,7 +1000,7 @@ export function useDesktopAgent(options: boolean | UseDesktopAgentOptions = true
       (import.meta as { env?: { MODE?: string } }).env?.MODE === "test";
     if (isTestEnv && !allowInTest) return;
 
-    if (IS_DEMO_MODE) return;
+    if (isDemoModeActive()) return;
     if (onDemand) {
       // Explicit on-demand check (e.g. PC Agent modal or Desktop-Required dialog opened)
       void probeDesktopAgent({ force: true, preferredPortOnly: false });

@@ -11,7 +11,7 @@ import {
 
 import { LEGACY_SEEDED_SYSTEMS, makeSeedGames } from "@/data/seed-games";
 import { siblingSystemsForSharedRom } from "@/data/systems";
-import { applyDemoShowcaseToGames } from "@/lib/demo-mode";
+import { IS_DEMO_MODE, applyDemoShowcaseToGames, writeRuntimeDemoFlag } from "@/lib/demo-mode";
 import {
   addMissingSeeds,
   addPlayTimeToGames,
@@ -45,11 +45,24 @@ import {
 import type { GameSpeedrunData, SpeedrunRunRecord } from "@/lib/speedrun";
 
 const STORAGE_KEY = "nexo-library-v1";
-const LIBRARY_STORAGE_VERSION = 7;
+const LIBRARY_STORAGE_VERSION = 8;
 const RETIRED_ART_HOST = "https://thumbnails.libretro.com/";
+
+export type LibraryMode = "empty" | "demo" | "user";
+
+export interface LibraryUserBackup {
+  games: Game[];
+  seededSystems: string[];
+  preferredVariants: Record<string, string>;
+  favoriteSystemIds?: string[] | undefined;
+  recentSystemIds?: string[] | undefined;
+}
 
 interface LibraryValue {
   games: Game[];
+  libraryMode: LibraryMode;
+  isDemoActive: boolean;
+  hasUserBackup: boolean;
   seededSystems: string[];
   preferredVariants: Record<string, string>;
   ready: boolean;
@@ -96,6 +109,12 @@ interface LibraryValue {
     seededSystems?: readonly string[] | undefined;
     preferredVariants?: Record<string, string> | undefined;
   }) => void;
+  enterDemoMode: (prefsBackup?: {
+    favoriteSystemIds?: readonly string[] | undefined;
+    recentSystemIds?: readonly string[] | undefined;
+  }) => void;
+  exitDemoMode: () => LibraryUserBackup | null;
+  startEmpty: () => void;
   resetToSamples: () => void;
 }
 
@@ -103,14 +122,30 @@ function allSeededSystems(): string[] {
   return [...new Set(makeSeedGames().map((g) => g.systemId))];
 }
 
+function makeShowcaseDemoGames(): Game[] {
+  return applyDemoShowcaseToGames(makeSeedGames(), { demoMode: true });
+}
+
 const LibraryContext = createContext<LibraryValue | null>(null);
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
-  const [games, setGames] = useState<Game[]>(() => makeSeedGames());
+  const [libraryMode, setLibraryMode] = useState<LibraryMode>(() =>
+    IS_DEMO_MODE ? "demo" : "empty",
+  );
+  const [userBackup, setUserBackup] = useState<LibraryUserBackup | null>(null);
+  const [games, setGames] = useState<Game[]>(() => (IS_DEMO_MODE ? makeShowcaseDemoGames() : []));
   const gamesRef = useRef<Game[]>(games);
   gamesRef.current = games;
+  const libraryModeRef = useRef<LibraryMode>(libraryMode);
+  libraryModeRef.current = libraryMode;
+  const userBackupRef = useRef<LibraryUserBackup | null>(userBackup);
+  userBackupRef.current = userBackup;
   const [seededSystems, setSeededSystems] = useState<string[]>(() => allSeededSystems());
+  const seededSystemsRef = useRef<string[]>(seededSystems);
+  seededSystemsRef.current = seededSystems;
   const [preferredVariants, setPreferredVariants] = useState<Record<string, string>>({});
+  const preferredVariantsRef = useRef<Record<string, string>>(preferredVariants);
+  preferredVariantsRef.current = preferredVariants;
   const [ready, setReady] = useState(false);
   const [lastSystemId, setLastSystemId] = useState<string | null>(null);
 
@@ -120,24 +155,58 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (raw) {
         const parsed = JSON.parse(raw) as {
           version?: number;
+          libraryMode?: LibraryMode;
+          userBackup?: LibraryUserBackup | null;
           games?: Game[];
           seededSystems?: string[];
           preferredVariants?: Record<string, string>;
         };
+        const savedMode: LibraryMode | undefined =
+          parsed.libraryMode === "empty" ||
+          parsed.libraryMode === "demo" ||
+          parsed.libraryMode === "user"
+            ? parsed.libraryMode
+            : undefined;
+
+        if (parsed.userBackup && Array.isArray(parsed.userBackup.games)) {
+          setUserBackup(parsed.userBackup);
+        }
+
         if (Array.isArray(parsed.games)) {
-          const seeds = makeSeedGames();
-          const initialSeeded = Array.isArray(parsed.seededSystems)
-            ? parsed.seededSystems
-            : LEGACY_SEEDED_SYSTEMS;
-          const migrated = migrateLegacySystems(parsed.games, initialSeeded);
-          // Before v3 there were no game images; v3 used an image host that stopped answering.
-          const saved =
-            (parsed.version ?? 1) < 4
-              ? addSeedArt(migrated.games, seeds, RETIRED_ART_HOST)
-              : migrated.games;
-          const merged = addMissingSeeds(saved, seeds, migrated.seededSystems);
-          setGames(merged.games);
-          setSeededSystems(merged.seededSystems);
+          if (savedMode === "empty") {
+            setLibraryMode("empty");
+            setGames([]);
+            setSeededSystems(allSeededSystems());
+            writeRuntimeDemoFlag(false);
+          } else if (savedMode === "demo") {
+            setLibraryMode("demo");
+            setGames(dedupeGamesById(parsed.games));
+            setSeededSystems(allSeededSystems());
+            writeRuntimeDemoFlag(true);
+          } else if (savedMode === "user") {
+            setLibraryMode("user");
+            setGames(dedupeGamesById(parsed.games));
+            setSeededSystems(
+              Array.isArray(parsed.seededSystems) ? parsed.seededSystems : allSeededSystems(),
+            );
+            writeRuntimeDemoFlag(false);
+          } else {
+            // Legacy storage (before libraryMode existed): preserve existing migration.
+            const seeds = makeSeedGames();
+            const initialSeeded = Array.isArray(parsed.seededSystems)
+              ? parsed.seededSystems
+              : LEGACY_SEEDED_SYSTEMS;
+            const migrated = migrateLegacySystems(parsed.games, initialSeeded);
+            const saved =
+              (parsed.version ?? 1) < 4
+                ? addSeedArt(migrated.games, seeds, RETIRED_ART_HOST)
+                : migrated.games;
+            const merged = addMissingSeeds(saved, seeds, migrated.seededSystems);
+            setLibraryMode(merged.games.length > 0 ? "user" : "empty");
+            setGames(merged.games);
+            setSeededSystems(merged.seededSystems);
+            writeRuntimeDemoFlag(false);
+          }
         }
         if (
           parsed.preferredVariants &&
@@ -150,14 +219,26 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           }
           setPreferredVariants(cleanMap);
         }
+      } else if (IS_DEMO_MODE) {
+        setLibraryMode("demo");
+        setGames(makeShowcaseDemoGames());
+        setSeededSystems(allSeededSystems());
+        writeRuntimeDemoFlag(true);
       } else {
-        const showcaseGames = applyDemoShowcaseToGames(makeSeedGames());
-        if (showcaseGames.some((g) => g.plays > 0)) {
-          setGames(showcaseGames);
-        }
+        setLibraryMode("empty");
+        setGames([]);
+        setSeededSystems(allSeededSystems());
+        writeRuntimeDemoFlag(false);
       }
     } catch {
-      // Corrupt storage: keep the sample library.
+      // Corrupt storage: start cleanly (or showcase when VITE_DEMO_MODE=true).
+      if (IS_DEMO_MODE) {
+        setLibraryMode("demo");
+        setGames(makeShowcaseDemoGames());
+      } else {
+        setLibraryMode("empty");
+        setGames([]);
+      }
     }
     setReady(true);
   }, []);
@@ -166,6 +247,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const persistDirtyRef = useRef(false);
   const latestPersistRef = useRef<{
     version: number;
+    libraryMode: LibraryMode;
+    userBackup: LibraryUserBackup | null;
     games: Game[];
     seededSystems: string[];
     preferredVariants: Record<string, string>;
@@ -189,6 +272,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!ready) return;
     latestPersistRef.current = {
       version: LIBRARY_STORAGE_VERSION,
+      libraryMode,
+      userBackup,
       games,
       seededSystems,
       preferredVariants,
@@ -198,7 +283,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(persistTimerRef.current);
     }
     persistTimerRef.current = window.setTimeout(flushPersist, 400);
-  }, [games, seededSystems, preferredVariants, ready, flushPersist]);
+  }, [games, libraryMode, userBackup, seededSystems, preferredVariants, ready, flushPersist]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -247,6 +332,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       addedAt: new Date().toISOString(),
     };
     const siblings = siblingSystemsForSharedRom(systemId).map((s) => s.id);
+    if (libraryModeRef.current === "empty") {
+      setLibraryMode("user");
+    }
     setGames((prev) => syncSharedRomWithSiblings([...prev, game], game, siblings));
     return game;
   }, []);
@@ -260,13 +348,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return updatedGame;
       });
       if (!updatedGame) return mapped;
-      const touchedRom =
-        "localRomPath" in patch ||
-        "romPath" in patch ||
-        "driveFileId" in patch ||
-        "romFileName" in patch ||
-        "romUrl" in patch;
-      if (!touchedRom) return mapped;
       const g = updatedGame as Game;
       const siblings = siblingSystemsForSharedRom(g.systemId).map((s) => s.id);
       return syncSharedRomWithSiblings(mapped, g, siblings);
@@ -280,21 +361,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const applyRomScanBatch = useCallback(
     (systemId: string, mutations: readonly ScannedRomBatchMutation[]) => {
       const siblings = siblingSystemsForSharedRom(systemId).map((s) => s.id);
-      const nowIso = new Date().toISOString();
-      const res = applyScannedRomBatchToLibrary(
+      const outcome = applyScannedRomBatchToLibrary(
         gamesRef.current,
         systemId,
         mutations,
-        nowIso,
+        new Date().toISOString(),
         () => crypto.randomUUID(),
         siblings,
       );
-      gamesRef.current = res.games;
-      setGames(res.games);
+      if (libraryModeRef.current === "empty" && outcome.addedCount > 0) {
+        setLibraryMode("user");
+      }
+      setGames(outcome.games);
       return {
-        updatedCount: res.updatedCount,
-        addedCount: res.addedCount,
-        primaryGame: res.primaryGame,
+        updatedCount: outcome.updatedCount,
+        addedCount: outcome.addedCount,
+        primaryGame: outcome.primaryGame,
       };
     },
     [],
@@ -306,7 +388,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       seededSystems?: readonly string[] | undefined;
       preferredVariants?: Record<string, string> | undefined;
     }) => {
-      setGames(dedupeGamesById(next.games));
+      const deduped = dedupeGamesById(next.games);
+      setGames(deduped);
+      setLibraryMode(deduped.length > 0 ? "user" : "empty");
+      writeRuntimeDemoFlag(false);
       if (next.seededSystems) {
         setSeededSystems(sanitizeSeededSystemsForCloudSync(next.seededSystems));
       }
@@ -317,9 +402,70 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const enterDemoMode = useCallback(
+    (prefsBackup?: {
+      favoriteSystemIds?: readonly string[] | undefined;
+      recentSystemIds?: readonly string[] | undefined;
+    }) => {
+      const curMode = libraryModeRef.current;
+      const curGames = gamesRef.current;
+      if (curMode === "user" && curGames.length > 0) {
+        setUserBackup({
+          games: curGames,
+          seededSystems: seededSystemsRef.current,
+          preferredVariants: preferredVariantsRef.current,
+          favoriteSystemIds: prefsBackup?.favoriteSystemIds
+            ? [...prefsBackup.favoriteSystemIds]
+            : undefined,
+          recentSystemIds: prefsBackup?.recentSystemIds
+            ? [...prefsBackup.recentSystemIds]
+            : undefined,
+        });
+      }
+      writeRuntimeDemoFlag(true);
+      setLibraryMode("demo");
+      setGames(makeShowcaseDemoGames());
+      setSeededSystems(allSeededSystems());
+    },
+    [],
+  );
+
+  const exitDemoMode = useCallback((): LibraryUserBackup | null => {
+    const backup = userBackupRef.current;
+    writeRuntimeDemoFlag(false);
+    if (backup && Array.isArray(backup.games)) {
+      setGames(dedupeGamesById(backup.games));
+      setSeededSystems(backup.seededSystems.length > 0 ? backup.seededSystems : allSeededSystems());
+      setPreferredVariants(backup.preferredVariants ?? {});
+      setLibraryMode(backup.games.length > 0 ? "user" : "empty");
+      setUserBackup(null);
+      return backup;
+    }
+    setGames([]);
+    setSeededSystems(allSeededSystems());
+    setPreferredVariants({});
+    setLibraryMode("empty");
+    setUserBackup(null);
+    return null;
+  }, []);
+
+  const startEmpty = useCallback(() => {
+    writeRuntimeDemoFlag(false);
+    setUserBackup(null);
+    setLibraryMode("empty");
+    setGames([]);
+    setSeededSystems(allSeededSystems());
+    setPreferredVariants({});
+  }, []);
+
+  const isDemoActive = libraryMode === "demo" || IS_DEMO_MODE;
+
   const value = useMemo<LibraryValue>(
     () => ({
       games,
+      libraryMode,
+      isDemoActive,
+      hasUserBackup: userBackup !== null,
       seededSystems,
       preferredVariants,
       ready,
@@ -367,16 +513,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setGames((prev) => resetSpeedrunAttemptsInGames(prev, gameId, categoryId)),
       recordSpeedrunRun: (gameId, run) =>
         setGames((prev) => recordSpeedrunRunInGames(prev, gameId, run)),
-      replaceAll: (next) => setGames(dedupeGamesById(next)),
+      replaceAll: (next) => {
+        const deduped = dedupeGamesById(next);
+        setGames(deduped);
+        setLibraryMode(deduped.length > 0 ? "user" : "empty");
+      },
       replaceCloudSyncedState,
+      enterDemoMode,
+      exitDemoMode,
+      startEmpty,
       resetToSamples: () => {
-        setGames(makeSeedGames());
+        writeRuntimeDemoFlag(true);
+        setLibraryMode("demo");
+        setGames(makeShowcaseDemoGames());
         setSeededSystems(allSeededSystems());
         setPreferredVariants({});
       },
     }),
     [
       games,
+      libraryMode,
+      isDemoActive,
+      userBackup,
       seededSystems,
       preferredVariants,
       ready,
@@ -387,6 +545,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setGameFields,
       detachLocalCache,
       replaceCloudSyncedState,
+      enterDemoMode,
+      exitDemoMode,
+      startEmpty,
     ],
   );
 
