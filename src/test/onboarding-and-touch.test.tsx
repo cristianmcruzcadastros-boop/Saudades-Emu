@@ -75,8 +75,8 @@ describe("Runtime clean start & demo switching", () => {
     expect(result.current.games).toHaveLength(1);
     const savedId = result.current.games[0]!.id;
 
-    act(() => {
-      result.current.enterDemoMode({
+    await act(async () => {
+      await result.current.enterDemoMode({
         favoriteSystemIds: ["snes", "ps1"],
         recentSystemIds: ["snes"],
       });
@@ -85,7 +85,7 @@ describe("Runtime clean start & demo switching", () => {
     expect(result.current.libraryMode).toBe("demo");
     expect(result.current.isDemoActive).toBe(true);
     expect(result.current.hasUserBackup).toBe(true);
-    expect(result.current.games.length).toBeGreaterThan(5);
+    expect(result.current.games.length).toBeGreaterThanOrEqual(180);
     expect(isDemoModeActive()).toBe(true);
 
     let restored: LibraryUserBackup | null = null;

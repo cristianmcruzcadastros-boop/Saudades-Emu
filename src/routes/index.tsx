@@ -339,6 +339,7 @@ function Home() {
   const tour = useOptionalContextualTour();
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [connectingWelcomeDrive, setConnectingWelcomeDrive] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
   const welcomeCheckedRef = useRef(false);
 
   useEffect(() => {
@@ -385,8 +386,8 @@ function Home() {
     tour.maybeStartTour("home");
   }, [activeConflict, effectiveOpenModal, libReady, standby, tour, welcomeOpen]);
 
-  const handleToggleRuntimeDemo = useCallback(() => {
-    if (IS_DEMO_MODE) return;
+  const handleToggleRuntimeDemo = useCallback(async () => {
+    if (IS_DEMO_MODE || loadingDemo) return;
     if (isDemoActive) {
       const restored = exitDemoMode();
       setSystemLists(restored?.favoriteSystemIds ?? [], restored?.recentSystemIds ?? []);
@@ -396,30 +397,42 @@ function Home() {
           : "Biblioteca limpa e pronta para seus jogos.",
       });
     } else {
-      enterDemoMode({ favoriteSystemIds, recentSystemIds });
-      setSystemLists(getDemoInitialFavoriteSystemIds(true), getDemoInitialRecentSystemIds(true));
-      toast("Modo Demonstração ativado", {
-        description: "Vitrine de exemplo carregada. Seus dados reais ficam protegidos.",
-      });
+      setLoadingDemo(true);
+      try {
+        await enterDemoMode({ favoriteSystemIds, recentSystemIds });
+        setSystemLists(getDemoInitialFavoriteSystemIds(true), getDemoInitialRecentSystemIds(true));
+        toast("Modo Demonstração ativado", {
+          description: "Vitrine de exemplo carregada. Seus dados reais ficam protegidos.",
+        });
+      } finally {
+        setLoadingDemo(false);
+      }
     }
   }, [
     enterDemoMode,
     exitDemoMode,
     favoriteSystemIds,
     isDemoActive,
+    loadingDemo,
     recentSystemIds,
     setSystemLists,
   ]);
 
-  const handleWelcomeExploreDemo = useCallback(() => {
-    markWelcomeSeen();
-    setWelcomeOpen(false);
-    enterDemoMode({ favoriteSystemIds, recentSystemIds });
-    setSystemLists(getDemoInitialFavoriteSystemIds(true), getDemoInitialRecentSystemIds(true));
-    toast("Modo Demonstração ativado", {
-      description: "Explore jogos, favoritos e histórico de exemplo.",
-    });
-  }, [enterDemoMode, favoriteSystemIds, recentSystemIds, setSystemLists]);
+  const handleWelcomeExploreDemo = useCallback(async () => {
+    if (loadingDemo) return;
+    setLoadingDemo(true);
+    try {
+      await enterDemoMode({ favoriteSystemIds, recentSystemIds });
+      markWelcomeSeen();
+      setSystemLists(getDemoInitialFavoriteSystemIds(true), getDemoInitialRecentSystemIds(true));
+      setWelcomeOpen(false);
+      toast("Modo Demonstração ativado", {
+        description: "Explore jogos, favoritos e histórico de exemplo.",
+      });
+    } finally {
+      setLoadingDemo(false);
+    }
+  }, [enterDemoMode, favoriteSystemIds, loadingDemo, recentSystemIds, setSystemLists]);
 
   const handleWelcomeConnectDrive = useCallback(async () => {
     setConnectingWelcomeDrive(true);
@@ -882,7 +895,7 @@ function Home() {
                 <button
                   type="button"
                   data-testid="toggle-demo-mode-btn"
-                  onClick={handleToggleRuntimeDemo}
+                  onClick={() => void handleToggleRuntimeDemo()}
                   title={
                     hasUserBackup
                       ? "Voltar para sua biblioteca pessoal salva"
@@ -896,12 +909,13 @@ function Home() {
               ) : (
                 <button
                   type="button"
+                  disabled={loadingDemo}
                   data-testid="toggle-demo-mode-btn"
-                  onClick={handleToggleRuntimeDemo}
+                  onClick={() => void handleToggleRuntimeDemo()}
                   title="Explorar vitrine com jogos de exemplo sem perder seus dados"
-                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2.5 text-[10px] font-medium tracking-wider text-white/75 uppercase backdrop-blur-md transition-colors hover:border-brand/70 hover:bg-brand/15 hover:text-white"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2.5 text-[10px] font-medium tracking-wider text-white/75 uppercase backdrop-blur-md transition-colors hover:border-brand/70 hover:bg-brand/15 hover:text-white disabled:opacity-60"
                 >
-                  <span>Demonstração</span>
+                  <span>{loadingDemo ? "Carregando…" : "Demonstração"}</span>
                 </button>
               )}
               <HeaderDriveButton showLabel onClick={() => handleOpenModal("config")} />
@@ -942,7 +956,8 @@ function Home() {
       <WelcomeOverlay
         open={welcomeOpen && effectiveOpenModal === null && !standby}
         connectingDrive={connectingWelcomeDrive}
-        onExploreDemo={handleWelcomeExploreDemo}
+        loadingDemo={loadingDemo}
+        onExploreDemo={() => void handleWelcomeExploreDemo()}
         onConnectDrive={() => void handleWelcomeConnectDrive()}
         onStartEmpty={handleWelcomeStartEmpty}
         onViewTour={handleWelcomeViewTour}

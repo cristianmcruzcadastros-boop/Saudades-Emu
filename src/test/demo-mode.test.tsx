@@ -3,8 +3,11 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DemoModeBadge } from "@/components/nexo/DemoModeBadge";
+import { EXPANDED_DEMO_SYSTEM_IDS, buildExpandedDemoGames } from "@/data/demo-catalog-expanded";
 import { makeSeedGames } from "@/data/seed-games";
+import { SYSTEMS } from "@/data/systems";
 import { requestGameAchievements } from "@/lib/achievements-client";
+import { SCREENSHOT_SLOTS } from "@/lib/library-core";
 import {
   DEMO_ACHIEVEMENTS_MESSAGE,
   DEMO_FAVORITE_SYSTEM_IDS,
@@ -125,5 +128,51 @@ describe("Demo mode (VITE_DEMO_MODE)", () => {
 
     rerender(<DemoModeBadge active />);
     expect(screen.getByTestId("demo-mode-badge").textContent).toContain("Modo Demonstração");
+  });
+
+  it("expands all 57 systems without altering makeSeedGames() or duplicating IDs/screenshots", () => {
+    const baseSeeds = makeSeedGames();
+    expect(baseSeeds.filter((g) => g.systemId === "neogeo-aes")).toHaveLength(3);
+
+    const expanded = buildExpandedDemoGames(baseSeeds);
+    const systemIdsFromCatalog = SYSTEMS.map((s) => s.id);
+    expect(EXPANDED_DEMO_SYSTEM_IDS).toHaveLength(systemIdsFromCatalog.length);
+    expect(new Set(EXPANDED_DEMO_SYSTEM_IDS)).toEqual(new Set(systemIdsFromCatalog));
+
+    // Rare systems with fewer than 10 real/repo-backed titles documented explicitly.
+    const expectedCountBySystem: Record<string, number> = {
+      gamepocket: 5, // Only 5 commercial releases ever produced worldwide
+      ngp: 9, // All 9 monochrome releases present in libretro-thumbnails
+    };
+
+    for (const systemId of systemIdsFromCatalog) {
+      const systemGames = expanded.filter((g) => g.systemId === systemId);
+      const expectedCount = expectedCountBySystem[systemId] ?? 10;
+      expect(systemGames, `${systemId} should have ${expectedCount} games`).toHaveLength(
+        expectedCount,
+      );
+    }
+
+    // Zero duplicate game IDs across the entire catalog.
+    const ids = expanded.map((g) => g.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(expanded).toHaveLength(564);
+
+    // All DEMO_HISTORY_SEEDS IDs are preserved.
+    const idSet = new Set(ids);
+    for (const entry of DEMO_HISTORY_SEEDS) {
+      expect(idSet.has(entry.gameId), `missing history seed ${entry.gameId}`).toBe(true);
+    }
+
+    // Screenshots respect SCREENSHOT_SLOTS length (10) and never duplicate URLs within a game.
+    for (const game of expanded) {
+      if (game.screenshots) {
+        expect(game.screenshots).toHaveLength(SCREENSHOT_SLOTS.length);
+        const nonEmpty = game.screenshots.filter(Boolean);
+        expect(new Set(nonEmpty).size, `duplicate screenshot URL in ${game.id}`).toBe(
+          nonEmpty.length,
+        );
+      }
+    }
   });
 });

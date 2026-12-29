@@ -112,7 +112,7 @@ interface LibraryValue {
   enterDemoMode: (prefsBackup?: {
     favoriteSystemIds?: readonly string[] | undefined;
     recentSystemIds?: readonly string[] | undefined;
-  }) => void;
+  }) => Promise<void>;
   exitDemoMode: () => LibraryUserBackup | null;
   startEmpty: () => void;
   resetToSamples: () => void;
@@ -148,6 +148,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   preferredVariantsRef.current = preferredVariants;
   const [ready, setReady] = useState(false);
   const [lastSystemId, setLastSystemId] = useState<string | null>(null);
+  const shouldUpgradeStaticDemoRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -220,6 +221,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           setPreferredVariants(cleanMap);
         }
       } else if (IS_DEMO_MODE) {
+        shouldUpgradeStaticDemoRef.current = true;
         setLibraryMode("demo");
         setGames(makeShowcaseDemoGames());
         setSeededSystems(allSeededSystems());
@@ -233,6 +235,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     } catch {
       // Corrupt storage: start cleanly (or showcase when VITE_DEMO_MODE=true).
       if (IS_DEMO_MODE) {
+        shouldUpgradeStaticDemoRef.current = true;
         setLibraryMode("demo");
         setGames(makeShowcaseDemoGames());
       } else {
@@ -242,6 +245,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }
     setReady(true);
   }, []);
+
+  useEffect(() => {
+    if (!ready || !IS_DEMO_MODE || !shouldUpgradeStaticDemoRef.current) return;
+    shouldUpgradeStaticDemoRef.current = false;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { buildExpandedDemoGames } = await import("@/data/demo-catalog-expanded");
+        if (cancelled || libraryModeRef.current !== "demo") return;
+        const expanded = applyDemoShowcaseToGames(buildExpandedDemoGames(makeSeedGames()), {
+          demoMode: true,
+        });
+        setGames(expanded);
+        setSeededSystems(allSeededSystems());
+      } catch {
+        // Keep base makeShowcaseDemoGames() fallback if chunk fails to load.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
 
   const persistTimerRef = useRef<number | null>(null);
   const persistDirtyRef = useRef(false);
@@ -403,10 +428,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const enterDemoMode = useCallback(
-    (prefsBackup?: {
+    async (prefsBackup?: {
       favoriteSystemIds?: readonly string[] | undefined;
       recentSystemIds?: readonly string[] | undefined;
-    }) => {
+    }): Promise<void> => {
       const curMode = libraryModeRef.current;
       const curGames = gamesRef.current;
       if (curMode === "user" && curGames.length > 0) {
@@ -422,9 +447,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             : undefined,
         });
       }
+      let nextGames: Game[];
+      try {
+        const { buildExpandedDemoGames } = await import("@/data/demo-catalog-expanded");
+        nextGames = applyDemoShowcaseToGames(buildExpandedDemoGames(makeSeedGames()), {
+          demoMode: true,
+        });
+      } catch {
+        nextGames = makeShowcaseDemoGames();
+      }
       writeRuntimeDemoFlag(true);
       setLibraryMode("demo");
-      setGames(makeShowcaseDemoGames());
+      setGames(nextGames);
       setSeededSystems(allSeededSystems());
     },
     [],

@@ -1,4 +1,4 @@
-import { Cloud, Compass, FolderPlus, Sparkles } from "lucide-react";
+import { Cloud, Compass, FolderPlus, Loader2, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -29,6 +29,7 @@ interface WelcomeOverlayProps {
   onStartEmpty: () => void;
   onViewTour: () => void;
   connectingDrive?: boolean | undefined;
+  loadingDemo?: boolean | undefined;
 }
 
 /**
@@ -42,6 +43,7 @@ export function WelcomeOverlay({
   onStartEmpty,
   onViewTour,
   connectingDrive = false,
+  loadingDemo = false,
 }: WelcomeOverlayProps) {
   if (!open) return null;
 
@@ -72,13 +74,20 @@ export function WelcomeOverlay({
             type="button"
             variant="brand"
             size="lg"
+            disabled={loadingDemo || connectingDrive}
             data-testid="welcome-demo-btn"
             onClick={onExploreDemo}
             className="h-auto w-full justify-start gap-3 px-4 py-3 text-left"
           >
-            <Sparkles className="h-5 w-5 shrink-0" />
+            {loadingDemo ? (
+              <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
+            ) : (
+              <Sparkles className="h-5 w-5 shrink-0" />
+            )}
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold">Explorar Demonstração</span>
+              <span className="block font-semibold">
+                {loadingDemo ? "Carregando demonstração…" : "Explorar Demonstração"}
+              </span>
               <span className="block text-xs font-normal opacity-85">
                 Carrega jogos, favoritos e histórico de exemplo (sem alterar dados reais).
               </span>
@@ -89,7 +98,7 @@ export function WelcomeOverlay({
             type="button"
             variant="console"
             size="lg"
-            disabled={connectingDrive}
+            disabled={connectingDrive || loadingDemo}
             data-testid="welcome-drive-btn"
             onClick={onConnectDrive}
             className="h-auto w-full justify-start gap-3 px-4 py-3 text-left"
@@ -109,6 +118,7 @@ export function WelcomeOverlay({
             type="button"
             variant="outline"
             size="lg"
+            disabled={loadingDemo}
             data-testid="welcome-empty-btn"
             onClick={onStartEmpty}
             className="h-auto w-full justify-start gap-3 px-4 py-3 text-left border-white/15 bg-white/5 text-white hover:bg-white/10"
