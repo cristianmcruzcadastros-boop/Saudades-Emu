@@ -3952,6 +3952,162 @@ const SEED_GAME_OVERRIDES: Record<
 };
 
 /**
+ * URLs públicas finais (upload.wikimedia.org) validadas com HTTP 200 + Content-Type image/*
+ * para preencher capas e gameplays ausentes no libretro-thumbnails (sem tokens nem proxies).
+ */
+const EXTERNAL_VERIFIED_ART: Record<string, { coverUrl?: string; snapUrl?: string }> = {
+  "demo-jaguarcd-0": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/a/a2/Baldies_cover_art.jpg",
+  },
+  "demo-jaguarcd-1": { coverUrl: "https://upload.wikimedia.org/wikipedia/en/8/84/Braindead13.jpg" },
+  "demo-jaguarcd-2": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/5/5c/Dragons_lair.jpg",
+  },
+  "demo-jaguarcd-3": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/f/fd/Atari_Jaguar_CD_Highlander_-_The_Last_of_the_MacLeods_cover_art.jpg",
+  },
+  "demo-jaguarcd-4": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/6/60/Hover_Strike_-_Unconquered_Lands_front.jpg",
+  },
+  "demo-jaguarcd-5": { coverUrl: "https://upload.wikimedia.org/wikipedia/en/6/6a/MystCover.png" },
+  "demo-jaguarcd-6": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/f/f7/Primal_Rage_flyer.jpg",
+  },
+  "demo-jaguarcd-7": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/8/85/Space_Ace_arcade_flyer.jpg",
+  },
+  "demo-ngage-0": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/6/69/Tomb_Raider_%281996%29.png",
+  },
+  "demo-ngage-2": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/0/0e/The_Elder_Scrolls_Travels_Shadowkey_cover.jpg",
+  },
+  "demo-ngage-3": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/d/dd/Tharealsplintercell.jpg",
+  },
+  "demo-ngage-4": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/b/b2/Ashen_N-Gage_cover_art.jpg",
+  },
+  "demo-ngage-5": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/8/85/Glimmerati_box_art.jpg",
+  },
+  "demo-ngage-6": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/5/5e/N-Gage_Pocket_Kingdom_-_Own_the_World_cover_art.jpg",
+  },
+  "demo-ngage-7": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/3/34/Rayman_3_Box_Art.png",
+  },
+  "demo-ps3-6": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/5/5c/Grand_Theft_Auto_V_combat.jpg",
+  },
+  "demo-ps4-0": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/a/a5/Persona_5_Palace_Combat.jpg",
+  },
+  "demo-ps4-1": {
+    snapUrl:
+      "https://upload.wikimedia.org/wikipedia/en/3/3b/Dark_Souls_III_gameplay_screenshot.jpg",
+  },
+  "demo-ps4-2": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/0/0d/Nier_Automata_gameplay.jpg",
+  },
+  "demo-ps4-3": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/e/e3/Nioh_gameplay_screenshot.jpg",
+  },
+  "demo-ps4-4": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/b/b9/Final_Fantasy_XV_gameplay.jpg",
+  },
+  "demo-ps4-5": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/d/db/Gravity_Rush_screenshot.jpg",
+  },
+  "demo-ps4-6": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/b/b5/Resident_Evil_7_gameplay.png",
+  },
+  "demo-ps4-7": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/c/c7/Odin_Sphere_Leifthrasir_gameplay.jpg",
+  },
+  "demo-switch-0": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/b/b5/MarioKart8Boxart.jpg",
+  },
+  "demo-switch-1": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/5/50/Super_Smash_Bros._Ultimate.jpg",
+  },
+  "demo-switch-2": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/f/f7/Metroid_Dread_Banner.png",
+  },
+  "demo-switch-3": { coverUrl: "https://upload.wikimedia.org/wikipedia/en/4/4f/Splatoon.3.jpg" },
+  "demo-switch-4": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/f/fb/The_Legend_of_Zelda_Tears_of_the_Kingdom_cover.jpg",
+  },
+  "demo-switch-5": { coverUrl: "https://upload.wikimedia.org/wikipedia/en/7/76/Xenoblade_3.png" },
+  "demo-switch-6": { coverUrl: "https://upload.wikimedia.org/wikipedia/en/a/a3/Mariowonder.png" },
+  "demo-xbox-360-1": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/a/a2/Portal2-chamber-comparison.jpg",
+  },
+  "demo-xbox-360-2": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/3/3b/Catherine_game_screenshot.jpg",
+  },
+  "demo-xbox-360-4": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/a/a4/Final_Fantasy_XIII_battle.png",
+  },
+  "demo-xbox-360-6": {
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/1/1b/DOA5_screenshot.png",
+  },
+  "seed-jaguarcd-0": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/3/3a/Atari_Jaguar_CD_Battlemorph_cover_art.jpg",
+  },
+  "seed-jaguarcd-1": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/d/dc/Atari_Jaguar_CD_Blue_Lightning_cover_art.jpg",
+  },
+  "seed-ngage-0": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/1/16/Pathway_to_Glory_NGAGE_cover.jpg",
+  },
+  "seed-ps3-0": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/7/7b/Uncharted_2_box_artwork.jpg",
+  },
+  "seed-ps3-1": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/4/46/Video_Game_Cover_-_The_Last_of_Us.jpg",
+  },
+  "seed-ps4-0": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/6/68/Bloodborne_Cover_Wallpaper.jpg",
+    snapUrl:
+      "https://upload.wikimedia.org/wikipedia/en/3/36/Bloodborne_Alpha_PlayStation_4_gameplay_screenshot.png",
+  },
+  "seed-ps4-1": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/a/a7/God_of_War_4_cover.jpg",
+    snapUrl: "https://upload.wikimedia.org/wikipedia/pt/c/c3/God_of_War_jogabilidade.jpg",
+  },
+  "seed-switch-0": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/en/c/c6/The_Legend_of_Zelda_Breath_of_the_Wild.jpg",
+  },
+  "seed-switch-1": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/8/8d/Super_Mario_Odyssey.jpg",
+  },
+  "seed-switch-2": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/1/1f/Animal_Crossing_New_Horizons.jpg",
+  },
+  "seed-xbox-360-0": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/b/b4/Halo_3_final_boxshot.JPG",
+    snapUrl: "https://upload.wikimedia.org/wikipedia/en/9/9e/Halo3-gameplay.png",
+  },
+  "seed-xbox-360-1": {
+    coverUrl: "https://upload.wikimedia.org/wikipedia/en/8/82/Gears_of_war_cover_art.jpg",
+  },
+  "seed-xbox-360-2": {
+    coverUrl:
+      "https://upload.wikimedia.org/wikipedia/commons/a/a4/Fable_II_cover_%28cropped%29.png",
+  },
+};
+
+/**
  * Expande os jogos base de makeSeedGames() com arte verificada e os jogos clássicos extras
  * de todos os 57 consoles (Lotes A + B), preservando todos os IDs originais.
  */
@@ -4016,5 +4172,24 @@ export function buildExpandedDemoGames(baseGames: readonly Game[]): Game[] {
     }
   }
 
-  return result;
+  return result.map((game) => {
+    const ext = EXTERNAL_VERIFIED_ART[game.id];
+    if (!ext) return game;
+    const nextCover = game.coverUrl || ext.coverUrl;
+    const existingShots = game.screenshots ?? [];
+    const slot0 = existingShots[0] ?? "";
+    const slot1 = existingShots[1] ?? "";
+    const safeExtSnap =
+      ext.snapUrl && ext.snapUrl !== nextCover && ext.snapUrl !== slot0 ? ext.snapUrl : "";
+    const nextSlot1 = slot1 || safeExtSnap;
+    const nextShots =
+      nextSlot1 !== slot1
+        ? cleanScreenshots([slot0, nextSlot1, ...existingShots.slice(2)])
+        : game.screenshots;
+    return {
+      ...game,
+      coverUrl: nextCover,
+      screenshots: nextShots,
+    };
+  });
 }
