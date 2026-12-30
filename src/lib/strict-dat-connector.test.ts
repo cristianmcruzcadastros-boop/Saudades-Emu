@@ -508,7 +508,7 @@ describe("Strict .dat ROM connector", () => {
     );
     expect(single).toEqual(romBytes);
 
-    expect(isQuotaExceededError(new RomCacheQuotaError())).toBe(false);
+    expect(isQuotaExceededError(new RomCacheQuotaError())).toBe(true);
     const domQuotaErr = new DOMException("Storage full", "QuotaExceededError");
     expect(isQuotaExceededError(domQuotaErr)).toBe(true);
   });

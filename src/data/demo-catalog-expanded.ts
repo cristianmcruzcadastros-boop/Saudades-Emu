@@ -1489,28 +1489,28 @@ const EXTRA_DEMO_GAMES: Record<string, readonly ExpandedEntry[]> = {
   ps3: [
     [
       "demo-ps3-0",
-      "",
+      "Heavy Rain",
       2010,
       "Aventura",
       ["Heavy Rain (USA)", "", "Heavy Rain (USA) (En,Fr,Es,Pt)"],
     ],
     [
       "demo-ps3-1",
-      "",
+      "Killzone 2",
       2009,
       "Tiro",
       ["Killzone 2 (USA)", "", "Killzone 2 (USA) (En,Fr,De,Es,It,Nl,Pt,Sv,No,Da,Fi,Pl,Ru)"],
     ],
     [
       "demo-ps3-2",
-      "",
+      "Final Fantasy XIII",
       2010,
       "RPG",
       ["Final Fantasy XIII (USA)", "", "Final Fantasy XIII (USA) (En,Fr,De,Es,It)"],
     ],
     [
       "demo-ps3-3",
-      "",
+      "Castlevania: Lords of Shadow",
       2010,
       "Ação",
       [
@@ -1521,13 +1521,13 @@ const EXTRA_DEMO_GAMES: Record<string, readonly ExpandedEntry[]> = {
     ],
     [
       "demo-ps3-4",
-      "",
+      "Bayonetta",
       2009,
       "Ação",
       ["Bayonetta (Europe)", "", "Bayonetta (USA) (En,Ja,Fr,De,Es,It)"],
     ],
-    ["demo-ps3-5", "", 2011, "Quebra-cabeça", ["Catherine (USA)", "", "Catherine (USA)"]],
-    ["demo-ps3-6", "", 2013, "Ação", ["Grand Theft Auto V (USA)", "", ""]],
+    ["demo-ps3-5", "Catherine", 2011, "Quebra-cabeça", ["Catherine (USA)", "", "Catherine (USA)"]],
+    ["demo-ps3-6", "Grand Theft Auto V", 2013, "Ação", ["Grand Theft Auto V (USA)", "", ""]],
   ],
   xbox: [
     [
@@ -3921,6 +3921,37 @@ function buildArtUrl(
 }
 
 /**
+ * Substituições pontuais de metadados + arte verificada apenas no catálogo demo expandido
+ * (sem alterar makeSeedGames() em seed-games.ts).
+ */
+const SEED_GAME_OVERRIDES: Record<
+  string,
+  readonly [title: string, year: number, genre: string, art: ArtTuple]
+> = {
+  // Castlevania: Rondo of Blood pertence ao pcecd (onde já está completo).
+  "seed-pcengine-2": [
+    "Bonk's Revenge",
+    1991,
+    "Plataforma",
+    ["Bonk's Revenge (USA)", "Bonk's Revenge (USA)", "Bonk's Revenge (USA)"],
+  ],
+  // Ball não possui arte em Handheld_Electronic_Game.
+  "seed-gameandwatch-0": [
+    "Lifeboat",
+    1983,
+    "Ação",
+    ["Lifeboat (Nintendo, Multi Screen)", "", "Lifeboat (Nintendo, Multi Screen)"],
+  ],
+  // Lode Runner não possui arte em Epoch_-_Super_Cassette_Vision.
+  "seed-scv-0": [
+    "Miner 2049er",
+    1985,
+    "Plataforma",
+    ["Miner 2049er (Japan) (En)", "Miner 2049er (Japan) (En)", "Miner 2049er (Japan) (En)"],
+  ],
+};
+
+/**
  * Expande os jogos base de makeSeedGames() com arte verificada e os jogos clássicos extras
  * de todos os 57 consoles (Lotes A + B), preservando todos os IDs originais.
  */
@@ -3931,6 +3962,22 @@ export function buildExpandedDemoGames(baseGames: readonly Game[]): Game[] {
   for (const game of baseGames) {
     if (seenIds.has(game.id)) continue;
     seenIds.add(game.id);
+    const override = SEED_GAME_OVERRIDES[game.id];
+    if (override) {
+      const [title, year, genre, [box, menu, snap]] = override;
+      result.push({
+        ...game,
+        title,
+        year,
+        genre,
+        coverUrl: buildArtUrl(game.systemId, "Named_Boxarts", box) || undefined,
+        screenshots: cleanScreenshots([
+          buildArtUrl(game.systemId, "Named_Titles", menu),
+          buildArtUrl(game.systemId, "Named_Snaps", snap),
+        ]),
+      });
+      continue;
+    }
     const patch = SEED_ART_PATCHES[game.id];
     if (!patch) {
       result.push(game);

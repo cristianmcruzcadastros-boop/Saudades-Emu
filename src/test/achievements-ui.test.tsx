@@ -192,6 +192,16 @@ function LiveModalHarness() {
 describe("GameInfoModal achievements UI", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.localStorage.setItem(
+      "nexo-library-v1",
+      JSON.stringify({
+        version: 8,
+        libraryMode: "user",
+        games: [makeGame()],
+        seededSystems: ["snes"],
+        preferredVariants: {},
+      }),
+    );
   });
 
   it("generates, toggles, appends, adds manual, confirms regeneration, deletes item, and clears list", async () => {

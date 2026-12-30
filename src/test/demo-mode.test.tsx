@@ -153,10 +153,16 @@ describe("Demo mode (VITE_DEMO_MODE)", () => {
       );
     }
 
-    // Zero duplicate game IDs across the entire catalog.
+    // Zero duplicate game IDs across the entire catalog and no empty titles.
     const ids = expanded.map((g) => g.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(expanded).toHaveLength(564);
+    for (const game of expanded) {
+      expect(
+        game.title.trim().length,
+        `empty title in ${game.systemId}/${game.id}`,
+      ).toBeGreaterThan(0);
+    }
 
     // All DEMO_HISTORY_SEEDS IDs are preserved.
     const idSet = new Set(ids);
