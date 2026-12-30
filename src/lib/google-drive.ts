@@ -117,7 +117,6 @@ export interface NexoDriveTree {
   romsId: string;
   biosId: string;
   savesId: string;
-  coversId: string;
   configId: string;
   libraryFileId: string | null;
   libraryLocation?: "config" | "root" | null | undefined;
@@ -713,16 +712,15 @@ export async function ensureNexoDriveTree(customRootPath?: string | null): Promi
     activeCustomRootPath = customRootPath?.trim() ? customRootPath.trim() : null;
   }
   if (currentMode === "demo") {
-    ensureDemoSeedData();
+    const demoState = ensureDemoSeedData();
     return {
       rootId: "demo-nexo",
       romsId: "demo-roms",
       biosId: "demo-bios",
       savesId: "demo-saves",
-      coversId: "demo-covers",
       configId: "demo-config",
-      libraryFileId: "demo-library-json",
-      libraryLocation: "config",
+      libraryFileId: demoState.libraryJson ? "demo-library-json" : null,
+      libraryLocation: demoState.libraryJson ? "config" : null,
     };
   }
 
@@ -751,11 +749,10 @@ export async function ensureNexoDriveTree(customRootPath?: string | null): Promi
     rootId = saudadesRoot ?? legacyNexoRoot ?? (await createFolder("SAUDADES"));
   }
 
-  const [romsId, biosId, savesId, coversId, configId] = await Promise.all([
+  const [romsId, biosId, savesId, configId] = await Promise.all([
     ensureFolder("roms", rootId),
     ensureFolder("bios", rootId),
     ensureFolder("saves", rootId),
-    ensureFolder("covers", rootId),
     ensureFolder("config", rootId),
   ]);
 
@@ -779,7 +776,6 @@ export async function ensureNexoDriveTree(customRootPath?: string | null): Promi
     romsId,
     biosId,
     savesId,
-    coversId,
     configId,
     libraryFileId,
     libraryLocation,

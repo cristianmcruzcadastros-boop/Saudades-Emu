@@ -554,7 +554,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       setIsSyncing(true);
       setLastError(null);
       try {
-        await ensureNexoDriveTree(settingsRef.current.driveFolderPath);
+        const tree = await ensureNexoDriveTree(settingsRef.current.driveFolderPath);
         let nextGames = [...gamesRef.current];
 
         // 1. Merge cloud library.json metadata, collection state, controller profiles & portable preferences
@@ -667,21 +667,25 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         activeDatSystemsRef.current = mergedActiveDatSystems;
 
         // 4. Persist merged library.json + portable preferences + collection state to /SAUDADES/config/library.json
-        const sanitizedForCloud = nextGames.map(sanitizeGameForCloudSync);
-        await writeCloudLibraryJson(sanitizedForCloud, mergedControllerProfiles, {
-          preferences: postMergeCloudPrefs,
-          seededSystems: mergedSeededSystems,
-          preferredVariants: mergedPreferredVariants,
-          activeDatSystems: mergedActiveDatSystems,
-        });
-        lastPushedMetaSignatureRef.current = computeMetaSignature({
-          games: nextGames,
-          controllerProfiles: mergedControllerProfiles,
-          preferences: postMergeCloudPrefs,
-          seededSystems: mergedSeededSystems,
-          preferredVariants: mergedPreferredVariants,
-          activeDatSystems: mergedActiveDatSystems,
-        });
+        // Never overwrite an existing cloud library.json if it failed to parse/load.
+        const cloudFileExistsButUnreadable = Boolean(tree.libraryFileId && !cloudLib);
+        if (!cloudFileExistsButUnreadable) {
+          const sanitizedForCloud = nextGames.map(sanitizeGameForCloudSync);
+          await writeCloudLibraryJson(sanitizedForCloud, mergedControllerProfiles, {
+            preferences: postMergeCloudPrefs,
+            seededSystems: mergedSeededSystems,
+            preferredVariants: mergedPreferredVariants,
+            activeDatSystems: mergedActiveDatSystems,
+          });
+          lastPushedMetaSignatureRef.current = computeMetaSignature({
+            games: nextGames,
+            controllerProfiles: mergedControllerProfiles,
+            preferences: postMergeCloudPrefs,
+            seededSystems: mergedSeededSystems,
+            preferredVariants: mergedPreferredVariants,
+            activeDatSystems: mergedActiveDatSystems,
+          });
+        }
 
         // 5. Trigger non-blocking background .dat re-hydration for public systems missing locally
         const onlineForDat =
@@ -883,6 +887,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       toast("Google Drive conectado", {
         description: "Estrutura /SAUDADES/ pronta para sincronizar jogos, BIOS e saves.",
       });
+      initialSyncedRef.current = true;
       await syncLibraryNow({ silent: false });
       return true;
     } catch (err) {
@@ -900,6 +905,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     toast("Modo Demonstração Drive ativado", {
       description: "Simulando pasta /SAUDADES/ localmente com ROMs, BIOS e saves na nuvem.",
     });
+    initialSyncedRef.current = true;
     await syncLibraryNow({ silent: false });
   }, [syncLibraryNow, updateSettings]);
 

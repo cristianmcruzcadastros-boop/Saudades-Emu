@@ -4045,14 +4045,23 @@ const EXTERNAL_VERIFIED_ART: Record<string, { coverUrl?: string; snapUrl?: strin
   },
   "demo-switch-5": { coverUrl: "https://upload.wikimedia.org/wikipedia/en/7/76/Xenoblade_3.png" },
   "demo-switch-6": { coverUrl: "https://upload.wikimedia.org/wikipedia/en/a/a3/Mariowonder.png" },
+  "demo-xbox-360-0": {
+    snapUrl: "https://images.igdb.com/igdb/image/upload/t_screenshot_big/onbkmlwypoqawqecxyhz.jpg",
+  },
   "demo-xbox-360-1": {
     snapUrl: "https://upload.wikimedia.org/wikipedia/en/a/a2/Portal2-chamber-comparison.jpg",
   },
   "demo-xbox-360-2": {
     snapUrl: "https://upload.wikimedia.org/wikipedia/en/3/3b/Catherine_game_screenshot.jpg",
   },
+  "demo-xbox-360-3": {
+    snapUrl: "https://images.igdb.com/igdb/image/upload/t_screenshot_big/c6ubfnzga9tx8ya3spwi.jpg",
+  },
   "demo-xbox-360-4": {
     snapUrl: "https://upload.wikimedia.org/wikipedia/en/a/a4/Final_Fantasy_XIII_battle.png",
+  },
+  "demo-xbox-360-5": {
+    snapUrl: "https://images.igdb.com/igdb/image/upload/t_screenshot_big/q6mzmbfwrke2hnno50bn.jpg",
   },
   "demo-xbox-360-6": {
     snapUrl: "https://upload.wikimedia.org/wikipedia/en/1/1b/DOA5_screenshot.png",
@@ -4067,6 +4076,9 @@ const EXTERNAL_VERIFIED_ART: Record<string, { coverUrl?: string; snapUrl?: strin
   },
   "seed-ngage-0": {
     coverUrl: "https://upload.wikimedia.org/wikipedia/en/1/16/Pathway_to_Glory_NGAGE_cover.jpg",
+  },
+  "seed-ngage-1": {
+    coverUrl: "https://images.igdb.com/igdb/image/upload/t_cover_big/co521t.jpg",
   },
   "seed-ps3-0": {
     coverUrl: "https://upload.wikimedia.org/wikipedia/en/7/7b/Uncharted_2_box_artwork.jpg",
@@ -4100,10 +4112,12 @@ const EXTERNAL_VERIFIED_ART: Record<string, { coverUrl?: string; snapUrl?: strin
   },
   "seed-xbox-360-1": {
     coverUrl: "https://upload.wikimedia.org/wikipedia/en/8/82/Gears_of_war_cover_art.jpg",
+    snapUrl: "https://images.igdb.com/igdb/image/upload/t_screenshot_big/gvcptdtdmlkmvynxas7d.jpg",
   },
   "seed-xbox-360-2": {
     coverUrl:
       "https://upload.wikimedia.org/wikipedia/commons/a/a4/Fable_II_cover_%28cropped%29.png",
+    snapUrl: "https://images.igdb.com/igdb/image/upload/t_screenshot_big/nnelew7ho3kgrjqcuvxb.jpg",
   },
 };
 

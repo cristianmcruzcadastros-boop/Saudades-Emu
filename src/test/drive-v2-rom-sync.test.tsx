@@ -15,7 +15,7 @@ import {
   writeCloudLibraryJson,
 } from "@/lib/google-drive";
 
-describe("Google Drive v2 (drive.file, 5 folders, ROM upload/dedupe & PC-only honesty)", () => {
+describe("Google Drive v2 (drive.file, 4 folders, ROM upload/dedupe & PC-only honesty)", () => {
   beforeEach(async () => {
     window.localStorage.clear();
     clearDriveFolderCache();
@@ -28,18 +28,23 @@ describe("Google Drive v2 (drive.file, 5 folders, ROM upload/dedupe & PC-only ho
     expect(LARGE_ROM_WARNING_BYTES).toBe(100 * 1024 * 1024);
   });
 
-  it("creates all 5 /SAUDADES/ subfolders in demo mode and writes library.json under config", async () => {
+  it("creates only the 4 /SAUDADES/ subfolders in demo mode and writes library.json under config", async () => {
     enableDemoDriveMode();
     const tree = await ensureNexoDriveTree();
     expect(tree.rootId).toBeTruthy();
     expect(tree.romsId).toBeTruthy();
     expect(tree.biosId).toBeTruthy();
     expect(tree.savesId).toBeTruthy();
-    expect(tree.coversId).toBeTruthy();
     expect(tree.configId).toBeTruthy();
-    expect(tree.libraryLocation).toBe("config");
+    expect("coversId" in tree).toBe(false);
+    expect(tree.libraryFileId).toBeNull();
+    expect(tree.libraryLocation).toBeNull();
 
     await writeCloudLibraryJson([]);
+    const afterWriteTree = await ensureNexoDriveTree();
+    expect(afterWriteTree.libraryFileId).toBeTruthy();
+    expect(afterWriteTree.libraryLocation).toBe("config");
+
     const readBack = await readCloudLibraryJson();
     expect(readBack).not.toBeNull();
     expect(readBack?.games).toEqual([]);

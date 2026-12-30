@@ -846,7 +846,7 @@ function SettingsPanel({
                     <div className="text-xs text-white/55 tabular-nums">
                       {cloud.lastSyncAt
                         ? `Última sincronização: ${new Date(cloud.lastSyncAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
-                        : "Estrutura padrão: /SAUDADES/{roms,saves,bios,covers,config}/ e config/library.json"}
+                        : "Estrutura padrão: /SAUDADES/{roms,saves,bios,config}/ e config/library.json"}
                       {cloud.pendingSavesCount > 0 && (
                         <span className="ml-2 font-semibold text-amber-400">
                           · {cloud.pendingSavesCount} save(s) aguardando internet

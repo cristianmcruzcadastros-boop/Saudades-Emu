@@ -564,6 +564,142 @@ describe("Expanded Google Drive Cloud Sync", () => {
         gamepad: "btn:5",
       });
     });
+
+    it("strips base64 data: URLs from library.json while restoring public art and metadata on an empty device", async () => {
+      enableDemoDriveMode();
+      const cloudGame: Game = {
+        id: "cloud-restore-snes-ct",
+        systemId: "snes",
+        title: "Chrono Trigger",
+        year: 1995,
+        genre: "RPG",
+        synopsis: "Uma viagem no tempo pelo destino do mundo.",
+        developer: "Square",
+        publisher: "Square",
+        coverUrl: "https://images.igdb.com/igdb/image/upload/t_cover_big/ct.jpg",
+        mediaUrl: "data:image/png;base64,AAAA_HUGE_BASE64",
+        screenshots: [
+          "data:image/png;base64,BBBB_HUGE_TITLE",
+          "https://raw.githubusercontent.com/libretro-thumbnails/example/play.png",
+        ],
+        favorite: true,
+        plays: 12,
+        playTimeSeconds: 7200,
+        lastPlayed: "2026-08-10T18:00:00.000Z",
+        achievements: [
+          {
+            id: "ach-1",
+            title: "Primeiro Portal",
+            description: "Viaje pela primeira vez no tempo.",
+            completed: true,
+            difficulty: "facil",
+            completedAt: Date.parse("2026-08-10T17:00:00.000Z"),
+          },
+        ],
+        speedrun: {
+          mode: "free",
+          activeCategoryId: "any-pct",
+          categories: [
+            {
+              id: "any-pct",
+              name: "Any%",
+              splits: ["Millennial Fair"],
+              pbTotalMs: 123456,
+              bestSegmentsMs: [45000],
+              attempts: 3,
+              completedRuns: 1,
+            },
+          ],
+          history: [],
+        },
+        driveFileId: "drv-ct-01",
+        romFileName: "Chrono Trigger (USA).sfc",
+        source: "drive",
+        addedAt: "2026-08-01T00:00:00.000Z",
+      };
+
+      const sanitized = sanitizeGameForCloudSync({
+        ...cloudGame,
+        coverUrl: "data:image/png;base64,SHOULD_BE_STRIPPED",
+      });
+      expect(sanitized.coverUrl).toBeUndefined();
+      expect(sanitized.mediaUrl).toBeUndefined();
+      expect(sanitized.screenshots?.[0]).toBe("");
+      expect(sanitized.screenshots?.[1]).toBe(
+        "https://raw.githubusercontent.com/libretro-thumbnails/example/play.png",
+      );
+
+      await writeCloudLibraryJson([cloudGame], undefined, {
+        preferences: sanitizePreferencesForCloudSync({
+          updatedAt: "2026-08-10T18:00:00.000Z",
+          favoriteSystemIds: ["snes"],
+          recentSystemIds: ["snes", "gba"],
+          settings: {},
+        }),
+      });
+
+      const persistedBefore = await readCloudLibraryJson();
+      expect(persistedBefore?.games[0]?.mediaUrl).toBeUndefined();
+      expect(persistedBefore?.games[0]?.screenshots?.[0]).toBe("");
+      expect(persistedBefore?.games[0]?.screenshots?.[1]).toBe(
+        "https://raw.githubusercontent.com/libretro-thumbnails/example/play.png",
+      );
+
+      let syncRef: ReturnType<typeof useCloudSync> | null = null;
+      let libRef: ReturnType<typeof useLibrary> | null = null;
+      let prefsRef: ReturnType<typeof usePreferences> | null = null;
+
+      function Harness() {
+        syncRef = useCloudSync();
+        libRef = useLibrary();
+        prefsRef = usePreferences();
+        return null;
+      }
+
+      render(
+        <AppTestProviders>
+          <Harness />
+        </AppTestProviders>,
+      );
+
+      await waitFor(() => expect(libRef?.ready).toBe(true));
+      await waitFor(() => expect(prefsRef?.ready).toBe(true));
+      // Auto-sync runs on mount when connected on an empty device, restoring the cloud library immediately.
+      await waitFor(() => expect(libRef!.libraryMode).toBe("user"));
+      await act(async () => {
+        await syncRef!.syncLibraryNow({ silent: true });
+      });
+
+      expect(libRef!.libraryMode).toBe("user");
+      const restored = libRef!.games.find((g) => g.id === "cloud-restore-snes-ct");
+      expect(restored).toBeDefined();
+      expect(restored?.title).toBe("Chrono Trigger");
+      expect(restored?.year).toBe(1995);
+      expect(restored?.genre).toBe("RPG");
+      expect(restored?.synopsis).toBe("Uma viagem no tempo pelo destino do mundo.");
+      expect(restored?.developer).toBe("Square");
+      expect(restored?.publisher).toBe("Square");
+      expect(restored?.coverUrl).toBe(
+        "https://images.igdb.com/igdb/image/upload/t_cover_big/ct.jpg",
+      );
+      expect(restored?.mediaUrl).toBeUndefined();
+      expect(restored?.screenshots?.[0]).toBe("");
+      expect(restored?.screenshots?.[1]).toBe(
+        "https://raw.githubusercontent.com/libretro-thumbnails/example/play.png",
+      );
+      expect(restored?.favorite).toBe(true);
+      expect(restored?.plays).toBe(12);
+      expect(restored?.playTimeSeconds).toBe(7200);
+      expect(restored?.lastPlayed).toBe("2026-08-10T18:00:00.000Z");
+      expect(restored?.achievements).toHaveLength(1);
+      expect(restored?.speedrun?.categories[0]?.pbTotalMs).toBe(123456);
+      expect(prefsRef!.favoriteSystemIds).toEqual(["snes"]);
+      expect(prefsRef!.recentSystemIds).toEqual(["snes", "gba"]);
+
+      const persistedAfter = await readCloudLibraryJson();
+      expect(persistedAfter?.games.some((g) => g.id === "cloud-restore-snes-ct")).toBe(true);
+      expect(JSON.stringify(persistedAfter)).not.toContain("data:image/");
+    });
   });
 
   describe("3. Smart background .dat re-hydration without uploading .dat blobs", () => {

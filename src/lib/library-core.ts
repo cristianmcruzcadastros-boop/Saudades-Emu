@@ -1626,6 +1626,7 @@ function stripUrlSecretParams(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
+  if (/^data:/i.test(trimmed)) return undefined;
   if (!/(devid|devpassword|ssid|sspassword|apikey|client_secret|access_token)=/i.test(trimmed)) {
     return trimmed;
   }
