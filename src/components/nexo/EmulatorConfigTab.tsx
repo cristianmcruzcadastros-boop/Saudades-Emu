@@ -64,6 +64,11 @@ function displayEmulatorLabel(id: EmulatorId, name: string): string {
   return name.replace(" (Libretro)", "").replace(" (Ryubing)", "");
 }
 
+const FOCUS_RING =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090c]";
+
+const SEGMENTED_TRACK = "flex flex-wrap gap-1 rounded-xl bg-white/[0.04] p-1";
+
 export function EmulatorConfigPanel({
   initialEmulatorId,
 }: {
@@ -202,167 +207,217 @@ export function EmulatorConfigPanel({
 
   const installedRecord = !isGlobal ? emuMgr.manifest.emulators[selected] : undefined;
   const activeDl = !isGlobal ? emuMgr.activeDownloads[selected] : undefined;
+  const customizedEmulators = useMemo(
+    () =>
+      EMULATORS.filter((spec) => {
+        const ov = settings.emulatorConfig.perEmulator[spec.id];
+        return Boolean(ov && !ov.useGlobal);
+      }),
+    [settings.emulatorConfig.perEmulator],
+  );
 
   return (
-    <div className="grid gap-6">
-      {/* Seletor: Padrão Global + Emuladores integrados */}
-      <div className="grid gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-display text-xs font-semibold uppercase tracking-wider text-white/60">
-            Alvo da configuração
-          </p>
-          <span className="text-[11px] text-white/45">
-            Aplicado automaticamente ao iniciar qualquer jogo
-          </span>
-        </div>
+    <div className="grid gap-5">
+      {/* Seletor compacto: Padrão Global + select rápido + chips de perfis personalizados */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+          <label
+            htmlFor="emu-target-select"
+            className="font-display text-xs font-semibold uppercase tracking-wider text-white/60"
+          >
+            Alvo
+          </label>
+          <select
+            id="emu-target-select"
+            aria-label="Alvo da configuração do emulador"
+            value={selected}
+            onChange={(e) => setSelected(e.target.value as TargetSelection)}
+            className={cn(
+              "h-9 min-w-[210px] max-w-xs cursor-pointer rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-white",
+              FOCUS_RING,
+            )}
+          >
+            <option value="global">Padrão Global (todos os emuladores)</option>
+            {EMULATORS.map((spec) => {
+              const ov = settings.emulatorConfig.perEmulator[spec.id];
+              const isCustomized = Boolean(ov && !ov.useGlobal);
+              const isInstalled = Boolean(emuMgr.manifest.emulators[spec.id]);
+              return (
+                <option key={spec.id} value={spec.id}>
+                  {displayEmulatorLabel(spec.id, spec.name)}
+                  {isCustomized ? " · Personalizado" : isInstalled ? " · Instalado" : ""}
+                </option>
+              );
+            })}
+          </select>
 
-        <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
             onClick={() => setSelected("global")}
             className={cn(
-              "cursor-pointer rounded-lg border px-3 py-1.5 font-display text-xs font-semibold transition-colors",
+              "cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+              FOCUS_RING,
               isGlobal
-                ? "border-brand bg-brand text-brand-foreground shadow-sm"
-                : "border-white/10 bg-white/[0.03] text-white/80 hover:border-brand/50 hover:text-white",
+                ? "bg-brand text-brand-foreground"
+                : "bg-white/[0.04] text-white/70 hover:bg-white/[0.08] hover:text-white",
             )}
           >
             Padrão Global
           </button>
 
-          {EMULATORS.map((spec) => {
-            const ov = settings.emulatorConfig.perEmulator[spec.id];
-            const isCustomized = Boolean(ov && !ov.useGlobal);
-            const isActive = selected === spec.id;
-            return (
-              <button
-                key={spec.id}
-                type="button"
-                onClick={() => setSelected(spec.id)}
-                className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                  isActive
-                    ? "border-brand bg-brand/20 text-white ring-1 ring-brand/60"
-                    : "border-white/10 bg-white/[0.02] text-white/65 hover:border-white/25 hover:text-white",
-                )}
-              >
-                <span>{displayEmulatorLabel(spec.id, spec.name)}</span>
-                {isCustomized && (
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-brand"
-                    title="Configuração personalizada"
-                    aria-label="Personalizado"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Cabeçalho do emulador selecionado + toggle Usar padrão global */}
-      {!isGlobal && selectedSpec && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-white/10 py-3.5">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <p className="font-display text-base font-bold text-white">
-                {displayEmulatorLabel(selectedSpec.id, selectedSpec.name)}
-              </p>
+          {customizedEmulators.map((spec) => (
+            <button
+              key={spec.id}
+              type="button"
+              onClick={() => setSelected(spec.id)}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                FOCUS_RING,
+                selected === spec.id
+                  ? "bg-brand text-brand-foreground"
+                  : "bg-white/[0.04] text-white/75 hover:bg-white/[0.08] hover:text-white",
+              )}
+            >
               <span
                 className={cn(
-                  "text-[11px] font-semibold uppercase tracking-wider",
-                  usesGlobal ? "text-white/50" : "text-brand",
+                  "h-1.5 w-1.5 rounded-full",
+                  selected === spec.id ? "bg-brand-foreground" : "bg-brand",
                 )}
-              >
-                {usesGlobal ? "· Seguindo padrão global" : "· Personalizado"}
-              </span>
-              {installedRecord && (
-                <span className="text-[11px] font-medium text-emerald-400 tabular-nums">
-                  · Instalado {installedRecord.version}
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 truncate text-xs text-white/55">
-              {selectedSpec.systems.length > 4
-                ? `${selectedSpec.systems.length} sistemas clássicos e portáteis`
-                : selectedSpec.systems.map((id) => getSystem(id)?.name ?? id).join(", ")}
-            </p>
-          </div>
+                aria-hidden="true"
+              />
+              <span>{displayEmulatorLabel(spec.id, spec.name)}</span>
+            </button>
+          ))}
+        </div>
 
-          <label className="flex cursor-pointer items-center gap-2.5 py-1">
-            <span className="text-xs font-medium text-white">Usar padrão global</span>
-            <Switch
-              checked={usesGlobal}
-              onCheckedChange={(checked) => {
-                updateEmulatorOverride(selected, {
-                  useGlobal: checked,
-                  ...(checked ? {} : activeConfig),
-                });
-              }}
-            />
-          </label>
+        {!isGlobal && selectedSpec ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {installedRecord && (
+              <span className="text-[11px] font-medium text-emerald-400 tabular-nums">
+                Instalado {installedRecord.version}
+              </span>
+            )}
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-white">
+              <span>Usar padrão global</span>
+              <Switch
+                checked={usesGlobal}
+                onCheckedChange={(checked) => {
+                  updateEmulatorOverride(selected, {
+                    useGlobal: checked,
+                    ...(checked ? {} : activeConfig),
+                  });
+                }}
+              />
+            </label>
+          </div>
+        ) : (
+          <span className="text-[11px] text-white/45">
+            Aplicado automaticamente ao iniciar qualquer jogo
+          </span>
+        )}
+      </div>
+
+      {/* Cabeçalho compacto quando um emulador específico está selecionado */}
+      {!isGlobal && selectedSpec && (
+        <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-white/55">
+          <p className="font-display text-sm font-semibold text-white">
+            {displayEmulatorLabel(selectedSpec.id, selectedSpec.name)}
+            <span
+              className={cn(
+                "ml-2 text-[11px] font-semibold uppercase tracking-wider",
+                usesGlobal ? "text-white/45" : "text-brand",
+              )}
+            >
+              {usesGlobal ? "· Seguindo padrão global" : "· Personalizado"}
+            </span>
+          </p>
+          <p className="truncate">
+            {selectedSpec.systems.length > 4
+              ? `${selectedSpec.systems.length} sistemas clássicos e portáteis`
+              : selectedSpec.systems.map((id) => getSystem(id)?.name ?? id).join(", ")}
+          </p>
         </div>
       )}
 
-      {/* Controles de Execução e Vídeo */}
-      <div className="grid gap-4 border-t border-white/10 pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Monitor className="h-4 w-4 text-brand" />
-            <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
-              Vídeo e Desempenho
-            </h3>
+      {/* Duas colunas fluidas no desktop largo (Vídeo | Áudio, Saída & Turbo) */}
+      <div className="grid gap-6 xl:grid-cols-2 xl:gap-10">
+        {/* Coluna Esquerda: Vídeo e Desempenho */}
+        <section className="grid content-start gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+            <div className="flex items-center gap-2">
+              <Monitor className="h-4 w-4 text-brand" aria-hidden="true" />
+              <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
+                Vídeo e Desempenho
+              </h3>
+            </div>
+            {!isGlobal && usesGlobal && (
+              <span className="text-[11px] text-white/45">Ajustar cria um perfil próprio</span>
+            )}
           </div>
-          {!isGlobal && usesGlobal && (
-            <span className="text-[11px] text-white/50">
-              Ajustar qualquer opção cria um perfil próprio para este emulador
-            </span>
-          )}
-        </div>
 
-        {/* Escala de Resolução Interna */}
-        <div className="grid gap-2">
-          <span className="text-xs font-medium text-white/85">Escala de Resolução Interna</span>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-            {RESOLUTION_SCALE_OPTIONS.map((opt) => {
-              const active = activeConfig.resolutionScale === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => patchConfig({ resolutionScale: opt.value })}
-                  className={cn(
-                    "cursor-pointer rounded-lg border px-2.5 py-2 text-left transition-colors",
-                    active
-                      ? "border-brand bg-brand/20 text-white"
-                      : "border-white/10 bg-white/[0.02] text-white/65 hover:border-white/20 hover:text-white",
-                  )}
-                >
-                  <p className="font-display text-xs font-bold tabular-nums">{opt.label}</p>
-                  <p className="text-[10px] opacity-75">{opt.hint}</p>
-                </button>
-              );
-            })}
+          {/* Escala de Resolução Interna */}
+          <div className="grid gap-1.5">
+            <span className="text-xs font-medium text-white/85">Escala de Resolução Interna</span>
+            <div
+              role="radiogroup"
+              aria-label="Escala de Resolução Interna"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-1 sm:grid-cols-5"
+            >
+              {RESOLUTION_SCALE_OPTIONS.map((opt) => {
+                const active = activeConfig.resolutionScale === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => patchConfig({ resolutionScale: opt.value })}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-2 py-1.5 text-center transition-colors",
+                      FOCUS_RING,
+                      active
+                        ? "bg-brand text-brand-foreground"
+                        : "text-white/65 hover:bg-white/[0.06] hover:text-white",
+                    )}
+                  >
+                    <p className="font-display text-xs font-bold tabular-nums">{opt.label}</p>
+                    <p
+                      className={cn(
+                        "text-[10px]",
+                        active ? "text-brand-foreground/85" : "text-white/45",
+                      )}
+                    >
+                      {opt.hint}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        {/* API Gráfica & Proporção */}
-        <div className="grid gap-4 sm:grid-cols-2">
+          {/* API Gráfica */}
           <div className="grid gap-1.5">
             <span className="text-xs font-medium text-white/85">API Gráfica</span>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div
+              role="radiogroup"
+              aria-label="API Gráfica"
+              className="grid grid-cols-2 gap-1 rounded-xl bg-white/[0.04] p-1 sm:grid-cols-4"
+            >
               {GRAPHICS_API_OPTIONS.map((opt) => {
                 const active = activeConfig.graphicsApi === opt.value;
                 return (
                   <button
                     key={opt.value}
                     type="button"
+                    role="radio"
+                    aria-checked={active}
                     onClick={() => patchConfig({ graphicsApi: opt.value })}
                     className={cn(
-                      "cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                      "cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
+                      FOCUS_RING,
                       active
-                        ? "border-brand bg-brand/20 text-white"
-                        : "border-white/10 bg-white/[0.02] text-white/65 hover:border-white/20 hover:text-white",
+                        ? "bg-brand text-brand-foreground"
+                        : "text-white/65 hover:bg-white/[0.06] hover:text-white",
                     )}
                   >
                     {opt.label}
@@ -372,287 +427,325 @@ export function EmulatorConfigPanel({
             </div>
           </div>
 
-          <div className="grid gap-1.5">
-            <span className="text-xs font-medium text-white/85">Proporção de Tela</span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {ASPECT_RATIO_OPTIONS.map((opt) => {
-                const active = activeConfig.aspectRatio === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => patchConfig({ aspectRatio: opt.value })}
-                    className={cn(
-                      "cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors",
-                      active
-                        ? "border-brand bg-brand/20 text-white"
-                        : "border-white/10 bg-white/[0.02] text-white/65 hover:border-white/20 hover:text-white",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          {/* Proporção de Tela & Filtro/Shader */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <span className="text-xs font-medium text-white/85">Proporção de Tela</span>
+              <div
+                role="radiogroup"
+                aria-label="Proporção de Tela"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-1"
+              >
+                {ASPECT_RATIO_OPTIONS.map((opt) => {
+                  const active = activeConfig.aspectRatio === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => patchConfig({ aspectRatio: opt.value })}
+                      className={cn(
+                        "cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
+                        FOCUS_RING,
+                        active
+                          ? "bg-brand text-brand-foreground"
+                          : "text-white/65 hover:bg-white/[0.06] hover:text-white",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-1.5">
+              <span className="text-xs font-medium text-white/85">Filtro / Shader</span>
+              <div
+                role="radiogroup"
+                aria-label="Filtro / Shader"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-1"
+              >
+                {SHADER_FILTER_OPTIONS.map((opt) => {
+                  const active = activeConfig.shaderFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => patchConfig({ shaderFilter: opt.value })}
+                      className={cn(
+                        "cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
+                        FOCUS_RING,
+                        active
+                          ? "bg-brand text-brand-foreground"
+                          : "text-white/65 hover:bg-white/[0.06] hover:text-white",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Filtro/Shader & V-Sync */}
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-          <div className="grid gap-1.5">
-            <span className="text-xs font-medium text-white/85">Filtro / Shader</span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {SHADER_FILTER_OPTIONS.map((opt) => {
-                const active = activeConfig.shaderFilter === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => patchConfig({ shaderFilter: opt.value })}
-                    className={cn(
-                      "cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                      active
-                        ? "border-brand bg-brand/20 text-white"
-                        : "border-white/10 bg-white/[0.02] text-white/65 hover:border-white/20 hover:text-white",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          {/* V-Sync limpo (sem caixa de borda) */}
+          <label className="flex cursor-pointer items-center justify-between gap-4 border-t border-white/10 pt-3">
+            <div>
+              <p className="text-xs font-medium text-white">V-Sync</p>
+              <p className="text-[11px] text-white/50">
+                Sincroniza quadros com a tela para evitar cortes na imagem.
+              </p>
             </div>
-          </div>
-
-          <label className="flex h-9 cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/[0.02] px-3">
-            <span className="text-xs font-medium text-white">V-Sync</span>
             <Switch
               checked={activeConfig.vsync}
               onCheckedChange={(v) => patchConfig({ vsync: v })}
             />
           </label>
-        </div>
-      </div>
+        </section>
 
-      {/* Áudio e Atalho de Saída para o SAUDADES */}
-      <div className="grid gap-5 border-t border-white/10 pt-5 sm:grid-cols-2">
-        <div className="grid gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {activeConfig.muted ? (
-                <VolumeX className="h-4 w-4 text-white/45" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-brand" />
-              )}
-              <span className="text-xs font-medium text-white tabular-nums">
-                Volume ({activeConfig.muted ? "Mudo" : `${activeConfig.volume}%`})
-              </span>
+        {/* Coluna Direita: Áudio, Atalho de Saída & Turbo */}
+        <section className="grid content-start gap-5">
+          {/* Volume */}
+          <div className="grid gap-3">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+              <div className="flex items-center gap-2">
+                {activeConfig.muted ? (
+                  <VolumeX className="h-4 w-4 text-white/45" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-brand" aria-hidden="true" />
+                )}
+                <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white tabular-nums">
+                  Áudio ({activeConfig.muted ? "Mudo" : `${activeConfig.volume}%`})
+                </h3>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-white/65">
+                <span>Mudo</span>
+                <Switch
+                  checked={activeConfig.muted}
+                  onCheckedChange={(v) => patchConfig({ muted: v })}
+                />
+              </label>
             </div>
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-white/65">
-              <span>Mudo</span>
-              <Switch
-                checked={activeConfig.muted}
-                onCheckedChange={(v) => patchConfig({ muted: v })}
-              />
-            </label>
+            <Slider
+              aria-label="Volume do emulador"
+              min={0}
+              max={100}
+              step={5}
+              disabled={activeConfig.muted}
+              value={[activeConfig.volume]}
+              onValueChange={(vals) => patchConfig({ volume: vals[0] ?? 100 })}
+            />
           </div>
-          <Slider
-            aria-label="Volume do emulador"
-            min={0}
-            max={100}
-            step={5}
-            disabled={activeConfig.muted}
-            value={[activeConfig.volume]}
-            onValueChange={(vals) => patchConfig({ volume: vals[0] ?? 100 })}
-          />
-        </div>
 
-        <div className="grid gap-1.5">
-          <span className="text-xs font-medium text-white/85">
-            Atalho único para sair direto para o SAUDADES
-          </span>
-          <div className="grid grid-cols-2 gap-1.5">
-            {EXIT_SHORTCUT_OPTIONS.map((opt) => {
-              const active = activeConfig.exitShortcut === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  title={opt.hint}
-                  onClick={() => patchConfig({ exitShortcut: opt.value })}
-                  className={cn(
-                    "cursor-pointer rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition-colors",
-                    active
-                      ? "border-brand bg-brand/20 text-white"
-                      : "border-white/10 bg-white/[0.02] text-white/65 hover:border-white/20 hover:text-white",
-                  )}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+          {/* Atalho de saída */}
+          <div className="grid gap-1.5">
+            <span className="text-xs font-medium text-white/85">
+              Atalho para sair direto para o SAUDADES
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Atalho para sair direto para o SAUDADES"
+              className={cn(SEGMENTED_TRACK, "grid grid-cols-2")}
+            >
+              {EXIT_SHORTCUT_OPTIONS.map((opt) => {
+                const active = activeConfig.exitShortcut === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={opt.hint}
+                    onClick={() => patchConfig({ exitShortcut: opt.value })}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors",
+                      FOCUS_RING,
+                      active
+                        ? "bg-brand text-brand-foreground"
+                        : "text-white/65 hover:bg-white/[0.06] hover:text-white",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Atalho global de Turbo / Fast-Forward (Segurar) + compatibilidade por emulador */}
-      <div
-        data-testid="emulator-turbo-support-info"
-        className={cn(
-          "grid gap-3 border-t border-white/10 pt-5 text-xs",
-          isGlobal || isEmulatorTurboSupported(selected) ? "text-white/85" : "text-amber-200",
-        )}
-      >
-        <div className="flex items-start gap-2.5">
-          <Zap
+          {/* Turbo / Fast-Forward (Segurar) */}
+          <div
+            data-testid="emulator-turbo-support-info"
             className={cn(
-              "mt-0.5 h-4 w-4 shrink-0",
-              isGlobal || isEmulatorTurboSupported(selected) ? "text-brand" : "text-amber-300",
+              "grid gap-3 border-t border-white/10 pt-4 text-xs",
+              isGlobal || isEmulatorTurboSupported(selected) ? "text-white/80" : "text-amber-200",
             )}
-          />
-          <div className="min-w-0 flex-1 leading-relaxed">
-            {isGlobal ? (
-              <p>
-                <strong className="font-semibold text-white">
-                  Turbo / Fast-Forward (Segurar):
-                </strong>{" "}
-                acelera o jogo somente enquanto o atalho é mantido pressionado (padrão{" "}
-                <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white">
-                  Espaço
-                </kbd>
-                ), sincronizado entre Player Web, nuvem e emuladores PC compatíveis (RetroArch,
-                DuckStation, PCSX2, Dolphin e PPSSPP). Bloqueado no Speedrun Rigoroso.
-              </p>
-            ) : isEmulatorTurboSupported(selected) ? (
-              <p>
-                <strong className="font-semibold text-white">Turbo (Segurar) compatível:</strong> o
-                atalho definido abaixo ou em <span className="font-medium">Controles</span> (padrão{" "}
-                <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white">
-                  Espaço
-                </kbd>
-                ) é aplicado no modo segurar neste emulador. Bloqueado no Speedrun Rigoroso.
-              </p>
-            ) : (
-              <p>
-                <strong className="font-semibold">Turbo automático indisponível:</strong> o{" "}
-                {selectedSpec?.name ?? selected} não suporta mapeamento automático de Turbo via
-                configuração externa.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {(isGlobal || isEmulatorTurboSupported(selected)) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  data-testid="global-turbo-kb-btn"
-                  onClick={() =>
-                    setCapturingTurbo((prev) => (prev === "keyboard" ? null : "keyboard"))
-                  }
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                    capturingTurbo === "keyboard"
-                      ? "border-brand bg-brand text-brand-foreground animate-pulse"
-                      : "border-white/15 bg-white/[0.03] text-white hover:border-brand/60",
-                  )}
-                >
-                  <Keyboard className="h-3.5 w-3.5" />
-                  {capturingTurbo === "keyboard"
-                    ? "Pressione uma tecla (Esc cancela)..."
-                    : `Teclado: ${formatKeyboardCodeLabel(globalTurbo.keyboard)}`}
-                </button>
-                {globalTurbo.keyboard && (
-                  <button
-                    type="button"
-                    aria-label="Limpar tecla do Turbo"
-                    onClick={() => updateGlobalTurboBinding?.({ keyboard: null })}
-                    className="cursor-pointer rounded-md p-1 text-white/50 hover:bg-white/10 hover:text-white"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+          >
+            <div className="flex items-start gap-2.5">
+              <Zap
+                className={cn(
+                  "mt-0.5 h-4 w-4 shrink-0",
+                  isGlobal || isEmulatorTurboSupported(selected) ? "text-brand" : "text-amber-300",
                 )}
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  data-testid="global-turbo-pad-btn"
-                  onClick={() =>
-                    setCapturingTurbo((prev) => (prev === "gamepad" ? null : "gamepad"))
-                  }
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                    capturingTurbo === "gamepad"
-                      ? "border-brand bg-brand text-brand-foreground animate-pulse"
-                      : "border-white/15 bg-white/[0.03] text-white hover:border-brand/60",
-                  )}
-                >
-                  <Gamepad2 className="h-3.5 w-3.5" />
-                  {capturingTurbo === "gamepad"
-                    ? "Aperte um botão no controle..."
-                    : `Controle: ${formatGamepadInputLabel(globalTurbo.gamepad, controllerProfiles.labelStyle)}`}
-                </button>
-                {globalTurbo.gamepad && (
-                  <button
-                    type="button"
-                    aria-label="Limpar botão do Turbo no controle"
-                    onClick={() => updateGlobalTurboBinding?.({ gamepad: null })}
-                    className="cursor-pointer rounded-md p-1 text-white/50 hover:bg-white/10 hover:text-white"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1 max-w-prose leading-relaxed">
+                {isGlobal ? (
+                  <p>
+                    <strong className="font-semibold text-white">
+                      Turbo / Fast-Forward (segurar):
+                    </strong>{" "}
+                    sincronizado no Player Web e emuladores PC compatíveis (padrão{" "}
+                    <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white">
+                      Espaço
+                    </kbd>
+                    ). Bloqueado no Speedrun Rigoroso.
+                  </p>
+                ) : isEmulatorTurboSupported(selected) ? (
+                  <p>
+                    <strong className="font-semibold text-white">
+                      Turbo (segurar) compatível:
+                    </strong>{" "}
+                    usa o atalho global definido abaixo (padrão{" "}
+                    <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white">
+                      Espaço
+                    </kbd>
+                    ). Bloqueado no Speedrun Rigoroso.
+                  </p>
+                ) : (
+                  <p>
+                    <strong className="font-semibold">Turbo automático indisponível:</strong> o{" "}
+                    {selectedSpec?.name ?? selected} não aceita mapeamento externo automático.
+                  </p>
                 )}
               </div>
             </div>
 
-            {isCustomGlobalTurbo && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                data-testid="global-turbo-reset-btn"
-                onClick={() => {
-                  setCapturingTurbo(null);
-                  resetGlobalTurboBinding?.();
-                  toast("Atalho do Turbo restaurado para Espaço");
-                }}
-                className="h-7 px-2 text-xs text-white/60 hover:text-white"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Restaurar Espaço
-              </Button>
+            {(isGlobal || isEmulatorTurboSupported(selected)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="global-turbo-kb-btn"
+                      onClick={() =>
+                        setCapturingTurbo((prev) => (prev === "keyboard" ? null : "keyboard"))
+                      }
+                      className={cn(
+                        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                        FOCUS_RING,
+                        capturingTurbo === "keyboard"
+                          ? "bg-brand text-brand-foreground animate-pulse"
+                          : "bg-white/[0.06] text-white hover:bg-white/[0.12]",
+                      )}
+                    >
+                      <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+                      {capturingTurbo === "keyboard"
+                        ? "Pressione uma tecla (Esc cancela)..."
+                        : `Teclado: ${formatKeyboardCodeLabel(globalTurbo.keyboard)}`}
+                    </button>
+                    {globalTurbo.keyboard && (
+                      <button
+                        type="button"
+                        aria-label="Limpar tecla do Turbo"
+                        onClick={() => updateGlobalTurboBinding?.({ keyboard: null })}
+                        className={cn(
+                          "cursor-pointer rounded-md p-1 text-white/50 hover:bg-white/10 hover:text-white",
+                          FOCUS_RING,
+                        )}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="global-turbo-pad-btn"
+                      onClick={() =>
+                        setCapturingTurbo((prev) => (prev === "gamepad" ? null : "gamepad"))
+                      }
+                      className={cn(
+                        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                        FOCUS_RING,
+                        capturingTurbo === "gamepad"
+                          ? "bg-brand text-brand-foreground animate-pulse"
+                          : "bg-white/[0.06] text-white hover:bg-white/[0.12]",
+                      )}
+                    >
+                      <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {capturingTurbo === "gamepad"
+                        ? "Aperte um botão no controle..."
+                        : `Controle: ${formatGamepadInputLabel(globalTurbo.gamepad, controllerProfiles.labelStyle)}`}
+                    </button>
+                    {globalTurbo.gamepad && (
+                      <button
+                        type="button"
+                        aria-label="Limpar botão do Turbo no controle"
+                        onClick={() => updateGlobalTurboBinding?.({ gamepad: null })}
+                        className={cn(
+                          "cursor-pointer rounded-md p-1 text-white/50 hover:bg-white/10 hover:text-white",
+                          FOCUS_RING,
+                        )}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {isCustomGlobalTurbo && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    data-testid="global-turbo-reset-btn"
+                    onClick={() => {
+                      setCapturingTurbo(null);
+                      resetGlobalTurboBinding?.();
+                      toast("Atalho do Turbo restaurado para Espaço");
+                    }}
+                    className={cn("h-7 px-2 text-xs text-white/60 hover:text-white", FOCUS_RING)}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restaurar Espaço
+                  </Button>
+                )}
+              </div>
             )}
           </div>
-        )}
+        </section>
       </div>
 
-      {/* Rodapé do painel: Restaurar + Baixar se pendente + Botão discreto Configurações Avançadas */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
+      {/* Rodapé sem redundância com o switch Usar padrão global */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              resetEmulatorConfig(isGlobal ? undefined : selected);
-              toast(
-                isGlobal
-                  ? "Padrão global restaurado"
-                  : `Perfil de ${selectedSpec?.name ?? selected} voltou ao global`,
-              );
-            }}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            {isGlobal ? "Restaurar padrão global" : "Voltar ao padrão global"}
-          </Button>
+          {isGlobal && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className={FOCUS_RING}
+              onClick={() => {
+                resetEmulatorConfig(undefined);
+                toast("Padrão global restaurado");
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Restaurar padrão global
+            </Button>
+          )}
 
           {!isGlobal && !installedRecord && (
             <Button
               type="button"
               size="sm"
               variant="outline"
+              className={FOCUS_RING}
               disabled={Boolean(activeDl)}
               onClick={() => void emuMgr.installOrUpdate(selected)}
             >
@@ -669,7 +762,7 @@ export function EmulatorConfigPanel({
             variant="ghost"
             disabled={openingAdvanced}
             onClick={() => void handleOpenAdvanced()}
-            className="text-xs text-white/65 hover:text-white"
+            className={cn("text-xs text-white/65 hover:text-white", FOCUS_RING)}
           >
             <ExternalLink className="h-3.5 w-3.5" />
             Abrir configurações avançadas do emulador

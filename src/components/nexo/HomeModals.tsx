@@ -236,6 +236,22 @@ const SAVE_POLICY_OPTIONS: {
   },
 ];
 
+const SETTINGS_FOCUS_RING =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090c]";
+
+type SettingsTabId = "general" | "emulators" | "cloud" | "catalog" | "scraper";
+type EmulatorSubTabId = "config" | "downloads" | "bios";
+
+const SETTINGS_TAB_ORDER: readonly SettingsTabId[] = [
+  "general",
+  "emulators",
+  "cloud",
+  "catalog",
+  "scraper",
+];
+
+const EMU_SUBTAB_ORDER: readonly EmulatorSubTabId[] = ["config", "downloads", "bios"];
+
 function SettingsPanel({
   onClose,
   onNavigateHub,
@@ -252,15 +268,19 @@ function SettingsPanel({
   const cloud = useCloudSync();
   const dat = useDatCatalog();
   const bridge = useMemo(() => getDesktopBridge(), []);
-  const [tab, setTab] = useState<"general" | "emulators" | "cloud" | "catalog" | "scraper">(
-    "general",
-  );
+  const [tab, setTab] = useState<SettingsTabId>("general");
+  const tabRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>({});
+  const emuSubTabRefs = useRef<Partial<Record<EmulatorSubTabId, HTMLButtonElement | null>>>({});
   const agent = useDesktopAgent({
     autoProbe: !bridge.isElectron,
     onDemand: tab === "general" && !bridge.isElectron,
   });
-  const [emuSubTab, setEmuSubTab] = useState<"config" | "downloads" | "bios">("config");
+  const [emuSubTab, setEmuSubTab] = useState<EmulatorSubTabId>("config");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmClearDat, setConfirmClearDat] = useState(false);
+  const [confirmClearCloudCache, setConfirmClearCloudCache] = useState(false);
+  const [confirmClearEmuCache, setConfirmClearEmuCache] = useState(false);
+  const [confirmRemoveFolderKey, setConfirmRemoveFolderKey] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [clearingRomCache, setClearingRomCache] = useState(false);
   const [connectingGoogle, setConnectingGoogle] = useState(false);
@@ -285,6 +305,21 @@ function SettingsPanel({
   );
 
   const biosSystems = useMemo(() => SYSTEMS.filter((s) => systemNeedsBios(s.id)), []);
+  const datSummaryList = useMemo(() => Object.values(dat.summaries), [dat.summaries]);
+  const datTotalEntries = useMemo(
+    () => datSummaryList.reduce((sum, s) => sum + s.entryCount, 0),
+    [datSummaryList],
+  );
+
+  const selectTabWithFocus = (next: SettingsTabId) => {
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
+
+  const selectEmuSubTabWithFocus = (next: EmulatorSubTabId) => {
+    setEmuSubTab(next);
+    emuSubTabRefs.current[next]?.focus();
+  };
 
   const handleLinkBios = async (systemId?: string) => {
     const picked = await bridge.pickBiosFolderOrFile(
@@ -302,8 +337,28 @@ function SettingsPanel({
     }
   };
 
+  const handleClearRomCache = async () => {
+    setClearingRomCache(true);
+    try {
+      const res = cloud.clearDownloadedRomCache
+        ? await cloud.clearDownloadedRomCache()
+        : { freedBytes: await emuMgr.clearGameCache() };
+      toast("Cache local de ROMs limpo", {
+        description: `${formatBytes(res.freedBytes)} liberados. Arquivos no Google Drive e saves foram mantidos.`,
+      });
+    } catch (err) {
+      toast.error("Não foi possível limpar o cache de ROMs", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setClearingRomCache(false);
+      setConfirmClearCloudCache(false);
+      setConfirmClearEmuCache(false);
+    }
+  };
+
   return (
-    <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-[clamp(10px,min(1.5vw,2.2vh),30px)] overflow-hidden p-[clamp(12px,min(2vw,2.8vh),48px)]">
+    <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-[clamp(10px,min(1.4vw,2vh),26px)] overflow-hidden p-[clamp(12px,min(1.8vw,2.4vh),40px)]">
       <HubScreenHeader
         screenId="config"
         headerTestId="settings-header"
@@ -314,152 +369,104 @@ function SettingsPanel({
         onGoHome={onGoHome}
       />
 
-      <div className="mx-auto grid min-h-0 w-full max-w-[min(1680px,100%)] flex-1 grid-cols-1 gap-[clamp(14px,min(1.8vw,2.4vh),36px)] overflow-hidden lg:grid-cols-[clamp(196px,18vw,320px)_minmax(0,1fr)] lg:gap-[clamp(20px,2.4vw,48px)]">
+      <div className="mx-auto grid min-h-0 w-full max-w-[min(1960px,100%)] flex-1 grid-cols-1 gap-[clamp(14px,min(1.6vw,2.2vh),32px)] overflow-hidden lg:grid-cols-[clamp(196px,16vw,290px)_minmax(0,1fr)] lg:gap-[clamp(20px,2.2vw,44px)]">
         {/* Left Sidebar / Responsive Section Nav (open, borderless) */}
         <nav
           role="tablist"
           aria-label="Seções de configuração"
           data-tour="config-tabs"
           onKeyDown={(e) => {
-            const order: ("general" | "emulators" | "cloud" | "catalog" | "scraper")[] = [
-              "general",
-              "emulators",
-              "cloud",
-              "catalog",
-              "scraper",
-            ];
-            const idx = order.indexOf(tab);
+            const idx = SETTINGS_TAB_ORDER.indexOf(tab);
             if (e.key === "ArrowRight" || e.key === "ArrowDown") {
               e.preventDefault();
-              setTab(order[(idx + 1) % order.length]!);
+              selectTabWithFocus(SETTINGS_TAB_ORDER[(idx + 1) % SETTINGS_TAB_ORDER.length]!);
             } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
               e.preventDefault();
-              setTab(order[(idx - 1 + order.length) % order.length]!);
+              selectTabWithFocus(
+                SETTINGS_TAB_ORDER[
+                  (idx - 1 + SETTINGS_TAB_ORDER.length) % SETTINGS_TAB_ORDER.length
+                ]!,
+              );
+            } else if (e.key === "Home") {
+              e.preventDefault();
+              selectTabWithFocus(SETTINGS_TAB_ORDER[0]!);
+            } else if (e.key === "End") {
+              e.preventDefault();
+              selectTabWithFocus(SETTINGS_TAB_ORDER[SETTINGS_TAB_ORDER.length - 1]!);
             }
           }}
-          className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 pb-3 lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r lg:border-white/10 lg:pb-0 lg:pr-6"
+          className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 pb-3 lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r lg:border-white/10 lg:pb-0 lg:pr-5"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "general"}
-            onClick={() => setTab("general")}
-            className={cn(
-              "flex shrink-0 cursor-pointer items-center justify-between gap-2.5 whitespace-nowrap rounded-lg px-3.5 py-2.5 text-left font-display text-xs font-semibold uppercase tracking-wider transition-colors lg:w-full",
-              tab === "general"
-                ? "bg-brand text-brand-foreground"
-                : "text-white/65 hover:bg-white/[0.06] hover:text-white",
-            )}
-          >
-            <span className="flex items-center gap-2.5">
-              <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Geral</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "emulators"}
-            onClick={() => setTab("emulators")}
-            className={cn(
-              "flex shrink-0 cursor-pointer items-center justify-between gap-2.5 whitespace-nowrap rounded-lg px-3.5 py-2.5 text-left font-display text-xs font-semibold uppercase tracking-wider transition-colors lg:w-full",
-              tab === "emulators"
-                ? "bg-brand text-brand-foreground"
-                : "text-white/65 hover:bg-white/[0.06] hover:text-white",
-            )}
-          >
-            <span className="flex items-center gap-2.5">
-              <Cpu className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Emuladores</span>
-            </span>
-            {emuMgr.updatableCount > 0 && (
-              <span
+          {(
+            [
+              { id: "general" as const, label: "Geral", icon: Settings },
+              { id: "emulators" as const, label: "Emuladores", icon: Cpu },
+              { id: "cloud" as const, label: "Nuvem e Saves", icon: Cloud },
+              { id: "catalog" as const, label: "Catálogo & Dat-o-Matic", icon: Database },
+              { id: "scraper" as const, label: "Mídia & Scraper", icon: ImageIcon },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                ref={(el) => {
+                  tabRefs.current[id] = el;
+                }}
+                id={`settings-tab-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls={`settings-panel-${id}`}
+                onClick={() => setTab(id)}
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums",
-                  tab === "emulators"
-                    ? "bg-black/25 text-brand-foreground"
-                    : "bg-brand text-brand-foreground",
+                  "flex shrink-0 cursor-pointer items-center justify-between gap-2.5 whitespace-nowrap rounded-lg px-3.5 py-2.5 text-left font-display text-xs font-semibold uppercase tracking-wider transition-colors lg:w-full",
+                  SETTINGS_FOCUS_RING,
+                  active
+                    ? "bg-brand text-brand-foreground"
+                    : "text-white/65 hover:bg-white/[0.06] hover:text-white",
                 )}
               >
-                {emuMgr.updatableCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "cloud"}
-            onClick={() => setTab("cloud")}
-            className={cn(
-              "flex shrink-0 cursor-pointer items-center justify-between gap-2.5 whitespace-nowrap rounded-lg px-3.5 py-2.5 text-left font-display text-xs font-semibold uppercase tracking-wider transition-colors lg:w-full",
-              tab === "cloud"
-                ? "bg-brand text-brand-foreground"
-                : "text-white/65 hover:bg-white/[0.06] hover:text-white",
-            )}
-          >
-            <span className="flex items-center gap-2.5">
-              <Cloud className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Nuvem e Saves</span>
-            </span>
-            {cloud.pendingSavesCount > 0 && (
-              <span
-                className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums",
-                  tab === "cloud" ? "bg-black/25 text-brand-foreground" : "bg-amber-500 text-black",
+                <span className="flex items-center gap-2.5">
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </span>
+                {id === "emulators" && emuMgr.updatableCount > 0 && (
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums",
+                      active
+                        ? "bg-black/25 text-brand-foreground"
+                        : "bg-brand text-brand-foreground",
+                    )}
+                  >
+                    {emuMgr.updatableCount}
+                  </span>
                 )}
-              >
-                {cloud.pendingSavesCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "catalog"}
-            onClick={() => setTab("catalog")}
-            className={cn(
-              "flex shrink-0 cursor-pointer items-center justify-between gap-2.5 whitespace-nowrap rounded-lg px-3.5 py-2.5 text-left font-display text-xs font-semibold uppercase tracking-wider transition-colors lg:w-full",
-              tab === "catalog"
-                ? "bg-brand text-brand-foreground"
-                : "text-white/65 hover:bg-white/[0.06] hover:text-white",
-            )}
-          >
-            <span className="flex items-center gap-2.5">
-              <Database className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Catálogo & Dat-o-Matic</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "scraper"}
-            onClick={() => setTab("scraper")}
-            className={cn(
-              "flex shrink-0 cursor-pointer items-center justify-between gap-2.5 whitespace-nowrap rounded-lg px-3.5 py-2.5 text-left font-display text-xs font-semibold uppercase tracking-wider transition-colors lg:w-full",
-              tab === "scraper"
-                ? "bg-brand text-brand-foreground"
-                : "text-white/65 hover:bg-white/[0.06] hover:text-white",
-            )}
-          >
-            <span className="flex items-center gap-2.5">
-              <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Mídia & Scraper</span>
-            </span>
-            {settings.screenScraper.connectionStatus !== "disconnected" &&
-              settings.screenScraper.username && (
-                <CheckCircle2
-                  className={cn(
-                    "h-3.5 w-3.5 shrink-0",
-                    tab === "scraper" ? "text-emerald-950" : "text-emerald-400",
+                {id === "cloud" && cloud.pendingSavesCount > 0 && (
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums",
+                      active ? "bg-black/25 text-brand-foreground" : "bg-amber-500 text-black",
+                    )}
+                  >
+                    {cloud.pendingSavesCount}
+                  </span>
+                )}
+                {id === "scraper" &&
+                  settings.screenScraper.connectionStatus !== "disconnected" &&
+                  settings.screenScraper.username && (
+                    <CheckCircle2
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0",
+                        active ? "text-emerald-950" : "text-emerald-400",
+                      )}
+                      aria-label="ScreenScraper conectado"
+                    />
                   )}
-                  aria-label="ScreenScraper conectado"
-                />
-              )}
-          </button>
+              </button>
+            );
+          })}
         </nav>
 
         {/* Right Main Panel (Open Canvas, Internal Scroll) */}
@@ -468,272 +475,365 @@ function SettingsPanel({
           data-tour="config-content"
           className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2"
         >
-          <div className="w-full max-w-[min(1360px,100%)] pb-8">
+          <div
+            role="tabpanel"
+            id={`settings-panel-${tab}`}
+            aria-labelledby={`settings-tab-${tab}`}
+            className="w-full max-w-[min(1680px,100%)] pb-8"
+          >
             {tab === "general" ? (
-              <div className="grid gap-6">
-                <div className="divide-y divide-white/10">
-                  <label className="flex cursor-pointer items-center justify-between gap-4 py-4">
-                    <div>
-                      <p className="text-sm font-medium text-white">Animações e transições</p>
-                      <p className="text-xs text-white/55">
-                        Ativa movimentos suaves entre carrosséis e telas.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={settings.animations}
-                      onCheckedChange={(v) => updateSettings({ animations: v })}
-                    />
-                  </label>
-
-                  <label className="flex cursor-pointer items-center justify-between gap-4 py-4">
-                    <div>
-                      <p className="text-sm font-medium text-white">Confirmar antes de sair</p>
-                      <p className="text-xs text-white/55">
-                        Exibe diálogo de confirmação ao selecionar Sair no menu.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={settings.confirmExit}
-                      onCheckedChange={(v) => updateSettings({ confirmExit: v })}
-                    />
-                  </label>
-
-                  <label className="flex cursor-pointer items-center justify-between gap-4 py-4">
-                    <div>
-                      <p className="text-sm font-medium text-white">Plano de fundo unificado</p>
-                      <p className="text-xs text-white/55">
-                        Usa a arte temática unificada na tela inicial (ou alterne para artes por
-                        marca).
-                      </p>
-                    </div>
-                    <Switch
-                      checked={settings.unifiedBackground}
-                      onCheckedChange={(v) => updateSettings({ unifiedBackground: v })}
-                    />
-                  </label>
-                </div>
-
-                {!bridge.isElectron && (
-                  <section
-                    data-testid="settings-pc-agent-panel"
-                    className="grid gap-4 border-t border-white/10 pt-6"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex items-start gap-2.5">
-                        <Monitor
-                          className={cn(
-                            "mt-0.5 h-5 w-5 shrink-0",
-                            agent.readyToExecute
-                              ? "text-emerald-400"
-                              : agent.connected
-                                ? "text-amber-400"
-                                : "text-white/50",
-                          )}
-                        />
-                        <div>
-                          <p className="text-sm font-medium text-white">
-                            Executor PC (Agente Local)
-                          </p>
+              <div className="grid gap-8">
+                <div
+                  className={cn(
+                    "grid gap-8",
+                    !bridge.isElectron &&
+                      "xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] xl:gap-10",
+                  )}
+                >
+                  {/* Coluna Esquerda: Interface */}
+                  <section className="grid content-start gap-2">
+                    <h3 className="border-b border-white/10 pb-2 font-display text-xs font-semibold uppercase tracking-wider text-white/60">
+                      Interface
+                    </h3>
+                    <div className="divide-y divide-white/10">
+                      <label className="flex cursor-pointer items-center justify-between gap-4 py-3.5">
+                        <div className="max-w-prose">
+                          <p className="text-sm font-medium text-white">Animações e transições</p>
                           <p className="text-xs text-white/55">
-                            {agent.readyToExecute
-                              ? `Conectado em 127.0.0.1:${agent.port} · Pareado para jogos pesados e pastas locais.`
-                              : agent.connected
-                                ? `SAUDADES Desktop encontrado em 127.0.0.1:${agent.port} · Pareamento pendente.`
-                                : "Desconectado — conecte para rodar PS2, GameCube, Wii, Xbox, 3DS, Switch e ler pastas locais sem copiar."}
+                            Ativa movimentos suaves entre carrosséis e telas.
                           </p>
                         </div>
-                      </div>
+                        <Switch
+                          checked={settings.animations}
+                          onCheckedChange={(v) => updateSettings({ animations: v })}
+                        />
+                      </label>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {!agent.connected && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="brand"
-                            disabled={agent.waking}
-                            onClick={() => void agent.wakeAndWait("saudades://open")}
-                          >
-                            {agent.waking ? "Aguardando PC…" : "Abrir SAUDADES no PC (saudades://)"}
-                          </Button>
-                        )}
+                      <label className="flex cursor-pointer items-center justify-between gap-4 py-3.5">
+                        <div className="max-w-prose">
+                          <p className="text-sm font-medium text-white">Confirmar antes de sair</p>
+                          <p className="text-xs text-white/55">
+                            Exibe diálogo de confirmação ao selecionar Sair no menu.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={settings.confirmExit}
+                          onCheckedChange={(v) => updateSettings({ confirmExit: v })}
+                        />
+                      </label>
 
-                        {agent.connected && !agent.paired && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="brand"
-                            disabled={agent.pairing}
-                            onClick={() => void agent.pair()}
-                          >
-                            {agent.pairing ? "Pareando…" : "Parear PC"}
-                          </Button>
-                        )}
+                      <label className="flex cursor-pointer items-center justify-between gap-4 py-3.5">
+                        <div className="max-w-prose">
+                          <p className="text-sm font-medium text-white">Plano de fundo unificado</p>
+                          <p className="text-xs text-white/55">
+                            Usa a arte temática unificada na tela inicial (ou artes por marca).
+                          </p>
+                        </div>
+                        <Switch
+                          checked={settings.unifiedBackground}
+                          onCheckedChange={(v) => updateSettings({ unifiedBackground: v })}
+                        />
+                      </label>
+                    </div>
+                  </section>
 
-                        {agent.readyToExecute && (
+                  {/* Coluna Direita: Executor PC (Agente Local) */}
+                  {!bridge.isElectron && (
+                    <section
+                      data-testid="settings-pc-agent-panel"
+                      className="grid content-start gap-4"
+                    >
+                      <h3 className="border-b border-white/10 pb-2 font-display text-xs font-semibold uppercase tracking-wider text-white/60">
+                        Execução no PC (Agente Local)
+                      </h3>
+
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5 max-w-prose">
+                          <Monitor
+                            className={cn(
+                              "mt-0.5 h-5 w-5 shrink-0",
+                              agent.readyToExecute
+                                ? "text-emerald-400"
+                                : agent.connected
+                                  ? "text-amber-400"
+                                  : "text-white/50",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <p className="text-sm font-medium text-white">
+                              Executor PC (Agente Local)
+                            </p>
+                            <p className="text-xs text-white/55">
+                              {agent.readyToExecute
+                                ? `Conectado em 127.0.0.1:${agent.port} · Pareado para jogos pesados e pastas locais.`
+                                : agent.connected
+                                  ? `SAUDADES Desktop encontrado em 127.0.0.1:${agent.port} · Pareamento pendente.`
+                                  : "Desconectado — conecte para rodar sistemas pesados e ler pastas locais sem copiar."}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!agent.connected && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="brand"
+                              className={SETTINGS_FOCUS_RING}
+                              disabled={agent.waking}
+                              onClick={() => void agent.wakeAndWait("saudades://open")}
+                            >
+                              {agent.waking ? "Aguardando PC…" : "Abrir SAUDADES no PC"}
+                            </Button>
+                          )}
+
+                          {agent.connected && !agent.paired && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="brand"
+                              className={SETTINGS_FOCUS_RING}
+                              disabled={agent.pairing}
+                              onClick={() => void agent.pair()}
+                            >
+                              {agent.pairing ? "Pareando…" : "Parear PC"}
+                            </Button>
+                          )}
+
+                          {agent.readyToExecute && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className={SETTINGS_FOCUS_RING}
+                              onClick={() => void agent.unpair()}
+                            >
+                              Desparear
+                            </Button>
+                          )}
+
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => void agent.unpair()}
+                            className={SETTINGS_FOCUS_RING}
+                            disabled={agent.checking}
+                            onClick={() => void agent.refresh()}
                           >
-                            Desparear
+                            <RefreshCw
+                              className={cn("h-3.5 w-3.5", agent.checking && "animate-spin")}
+                            />
+                            {agent.checking ? "Verificando…" : "Verificar"}
                           </Button>
-                        )}
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={agent.checking}
-                          onClick={() => void agent.refresh()}
-                        >
-                          <RefreshCw
-                            className={cn("h-3.5 w-3.5", agent.checking && "animate-spin")}
-                          />
-                          {agent.checking ? "Verificando…" : "Verificar"}
-                        </Button>
+                        </div>
                       </div>
-                    </div>
 
-                    {agent.lastError && <p className="text-xs text-amber-300">{agent.lastError}</p>}
+                      {agent.lastError && (
+                        <p className="text-xs text-amber-300">{agent.lastError}</p>
+                      )}
 
-                    <div className="grid gap-2.5 pt-1">
-                      <div>
+                      <div className="grid gap-2">
                         <p className="text-xs font-medium text-white">
-                          Modo de execução (Roteador Inteligente de Eficiência)
+                          Modo de execução (Navegador vs. PC)
                         </p>
-                        <p className="text-[11px] text-white/55">
-                          Define como o SAUDADES escolhe entre o Player no Navegador (WebAssembly) e
-                          o Agente PC nativo.
-                        </p>
-                      </div>
-                      <div
-                        role="radiogroup"
-                        aria-label="Modo de execução"
-                        className="grid gap-2 sm:grid-cols-3"
-                      >
-                        {[
-                          {
-                            id: "auto" as const,
-                            title: "Automático (Mais eficiente — recomendado)",
-                            desc: "2D leve roda no navegador; 3D/CD, arquivos > 100 MB ou FPS < 48 vão para o PC quando conectado.",
-                          },
-                          {
-                            id: "prefer-browser" as const,
-                            title: "Preferir Navegador (sempre que compatível)",
-                            desc: "Mantém consoles clássicos e intermediários direto na janela do navegador.",
-                          },
-                          {
-                            id: "prefer-pc" as const,
-                            title: "Preferir Agente PC (sempre que conectado)",
-                            desc: "Prioriza RetroArch / DuckStation nativos no PC sempre que o agente estiver pareado.",
-                          },
-                        ].map((opt) => {
-                          const active = settings.executionMode === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              role="radio"
-                              aria-checked={active}
-                              onClick={() => updateSettings({ executionMode: opt.id })}
-                              className={cn(
-                                "flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-left transition-colors",
-                                active
-                                  ? "border-brand bg-brand/15 text-white"
-                                  : "border-white/10 bg-white/[0.02] text-white/65 hover:border-white/20 hover:text-white",
-                              )}
-                            >
-                              <span className="font-display text-xs font-semibold leading-snug">
-                                {opt.title}
-                              </span>
-                              <span className="text-[11px] leading-relaxed opacity-80">
-                                {opt.desc}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {settings.pcLocalFolders.length > 0 && (
-                      <div className="grid gap-2 border-t border-white/10 pt-4">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
-                          Pastas do PC indexadas (sem duplicação)
-                        </p>
-                        <div className="divide-y divide-white/10">
-                          {settings.pcLocalFolders.map((folder) => {
-                            const sysName = getSystem(folder.systemId)?.short ?? folder.systemId;
+                        <div
+                          role="radiogroup"
+                          aria-label="Modo de execução"
+                          className="grid gap-1.5 rounded-xl bg-white/[0.04] p-1 sm:grid-cols-3"
+                        >
+                          {[
+                            {
+                              id: "auto" as const,
+                              title: "Automático",
+                              desc: "2D leve no navegador; pesados ou < 48 FPS vão para o PC.",
+                            },
+                            {
+                              id: "prefer-browser" as const,
+                              title: "Preferir Navegador",
+                              desc: "Executa clássicos compatíveis direto na janela web.",
+                            },
+                            {
+                              id: "prefer-pc" as const,
+                              title: "Preferir Agente PC",
+                              desc: "Usa emuladores nativos sempre que o PC estiver pareado.",
+                            },
+                          ].map((opt) => {
+                            const active = settings.executionMode === opt.id;
                             return (
-                              <div
-                                key={`${folder.systemId}:${folder.folderPath}`}
-                                className="flex items-center justify-between gap-2 py-2 text-xs"
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => updateSettings({ executionMode: opt.id })}
+                                className={cn(
+                                  "flex cursor-pointer flex-col gap-0.5 rounded-lg p-2.5 text-left transition-colors",
+                                  SETTINGS_FOCUS_RING,
+                                  active
+                                    ? "bg-brand text-brand-foreground"
+                                    : "text-white/70 hover:bg-white/[0.06] hover:text-white",
+                                )}
                               >
-                                <div className="min-w-0 flex-1">
-                                  <span className="font-semibold text-white">{sysName}</span>
-                                  <span className="ml-2 truncate text-white/55 tabular-nums">
-                                    {folder.folderPath} · {folder.fileCount} arquivo(s)
-                                  </span>
-                                </div>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() =>
-                                    removePcLocalFolder(folder.systemId, folder.folderPath)
-                                  }
-                                  className="h-7 px-2 text-white/55 hover:text-destructive"
+                                <span className="font-display text-xs font-semibold leading-snug">
+                                  {opt.title}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "text-[11px] leading-snug",
+                                    active ? "text-brand-foreground/85" : "text-white/50",
+                                  )}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
+                                  {opt.desc}
+                                </span>
+                              </button>
                             );
                           })}
                         </div>
                       </div>
-                    )}
-                  </section>
-                )}
 
-                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-6">
-                  <div>
-                    <p className="text-sm font-medium text-white">Resetar dados salvos</p>
-                    <p className="text-xs text-white/55">
-                      Restaura biblioteca padrão, favoritos e preferências.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={confirmReset ? "destructive" : "outline"}
-                    onClick={() => {
-                      if (!confirmReset) {
-                        setConfirmReset(true);
-                        return;
-                      }
-                      resetToSamples();
-                      resetPreferences();
-                      setConfirmReset(false);
-                      toast("Dados restaurados", {
-                        description: "A biblioteca e as preferências voltaram ao padrão.",
-                      });
-                    }}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    {confirmReset ? "Confirmar reset" : "Resetar"}
-                  </Button>
+                      {settings.pcLocalFolders.length > 0 && (
+                        <div className="grid gap-1.5 border-t border-white/10 pt-3">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                            Pastas do PC indexadas
+                          </p>
+                          <div className="divide-y divide-white/10">
+                            {settings.pcLocalFolders.map((folder) => {
+                              const sysName = getSystem(folder.systemId)?.short ?? folder.systemId;
+                              const folderKey = `${folder.systemId}:${folder.folderPath}`;
+                              const confirming = confirmRemoveFolderKey === folderKey;
+                              return (
+                                <div
+                                  key={folderKey}
+                                  className="flex items-center justify-between gap-2 py-2 text-xs"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <span className="font-semibold text-white">{sysName}</span>
+                                    <span className="ml-2 truncate text-white/55 tabular-nums">
+                                      {folder.folderPath} · {folder.fileCount} arquivo(s)
+                                    </span>
+                                  </div>
+                                  {confirming ? (
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="destructive"
+                                        className={cn("h-7 px-2 text-[11px]", SETTINGS_FOCUS_RING)}
+                                        aria-label={`Confirmar remoção da pasta ${sysName}`}
+                                        onClick={() => {
+                                          removePcLocalFolder(folder.systemId, folder.folderPath);
+                                          setConfirmRemoveFolderKey(null);
+                                        }}
+                                      >
+                                        Confirmar
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        className={cn("h-7 px-2 text-[11px]", SETTINGS_FOCUS_RING)}
+                                        onClick={() => setConfirmRemoveFolderKey(null)}
+                                      >
+                                        Cancelar
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      aria-label={`Remover pasta ${sysName}: ${folder.folderPath}`}
+                                      onClick={() => setConfirmRemoveFolderKey(folderKey)}
+                                      className={cn(
+                                        "h-7 px-2 text-white/55 hover:text-destructive",
+                                        SETTINGS_FOCUS_RING,
+                                      )}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  )}
                 </div>
+
+                {/* Zona de Perigo isolada */}
+                <section className="mt-2 rounded-xl border border-destructive/30 bg-destructive/[0.06] px-5 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="max-w-prose">
+                      <p className="font-display text-xs font-semibold uppercase tracking-wider text-rose-300">
+                        Zona de Perigo
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium text-white">Resetar dados salvos</p>
+                      <p className="text-xs text-white/60">
+                        Restaura biblioteca padrão, favoritos e preferências locais deste navegador.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {confirmReset ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            className={SETTINGS_FOCUS_RING}
+                            onClick={() => {
+                              resetToSamples();
+                              resetPreferences();
+                              setConfirmReset(false);
+                              toast("Dados restaurados", {
+                                description: "A biblioteca e as preferências voltaram ao padrão.",
+                              });
+                            }}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Confirmar reset
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={SETTINGS_FOCUS_RING}
+                            onClick={() => setConfirmReset(false)}
+                          >
+                            Cancelar
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className={cn(
+                            "border-destructive/40 text-rose-200 hover:bg-destructive/15 hover:text-rose-100",
+                            SETTINGS_FOCUS_RING,
+                          )}
+                          onClick={() => setConfirmReset(true)}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Resetar
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </section>
               </div>
             ) : tab === "cloud" ? (
               <div className="grid gap-6">
-                {/* Conexão Google Drive */}
-                <section className="grid gap-4 pb-6 border-b border-white/10">
+                {/* Conexão Google Drive no topo */}
+                <section className="grid gap-3 border-b border-white/10 pb-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       {cloud.isConnected ? (
-                        <Cloud className="h-5 w-5 text-emerald-400" />
+                        <Cloud className="h-5 w-5 text-emerald-400" aria-hidden="true" />
                       ) : (
-                        <CloudOff className="h-5 w-5 text-white/55" />
+                        <CloudOff className="h-5 w-5 text-white/55" aria-hidden="true" />
                       )}
                       <div>
                         <p className="font-display text-base font-semibold text-white">
@@ -746,104 +846,103 @@ function SettingsPanel({
                         <p className="text-xs text-white/60">
                           {cloud.profile.email
                             ? `${cloud.profile.displayName ? `${cloud.profile.displayName} · ` : ""}${cloud.profile.email}`
-                            : "Conecte para sincronizar /SAUDADES/ (biblioteca, ROMs, BIOS e saves)."}
+                            : "Sincronize biblioteca, saves e ROMs entre dispositivos."}
                         </p>
                       </div>
                     </div>
 
-                    {cloud.isConnected ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void cloud.disconnect()}
-                      >
-                        Desconectar conta
-                      </Button>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {IS_DEMO_MODE ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {cloud.isConnected ? (
+                        <>
                           <Button
                             type="button"
                             size="sm"
                             variant="brand"
+                            className={SETTINGS_FOCUS_RING}
+                            disabled={cloud.isSyncing}
+                            onClick={() => void cloud.syncLibraryNow({ silent: false })}
+                          >
+                            <RefreshCw
+                              className={cn("h-3.5 w-3.5", cloud.isSyncing && "animate-spin")}
+                            />
+                            {cloud.isSyncing ? "Sincronizando…" : "Sincronizar biblioteca agora"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={SETTINGS_FOCUS_RING}
+                            onClick={() => void cloud.disconnect()}
+                          >
+                            Desconectar conta
+                          </Button>
+                        </>
+                      ) : IS_DEMO_MODE ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="brand"
+                          className={SETTINGS_FOCUS_RING}
+                          onClick={() => void cloud.connectDemo()}
+                        >
+                          Ativar Modo Demonstração Local
+                        </Button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={connectingGoogle}
+                            onClick={async () => {
+                              setConnectingGoogle(true);
+                              await cloud.connectGoogle();
+                              setConnectingGoogle(false);
+                            }}
+                            className={cn(
+                              "inline-flex h-9 cursor-pointer items-center gap-2.5 rounded-md border border-[#747775] bg-white px-3.5 text-sm font-medium text-[#1f1f1f] transition-colors hover:bg-[#f2f2f2] disabled:opacity-60",
+                              SETTINGS_FOCUS_RING,
+                            )}
+                          >
+                            <svg
+                              className="h-4 w-4 shrink-0"
+                              viewBox="0 0 48 48"
+                              aria-hidden="true"
+                            >
+                              <path
+                                fill="#EA4335"
+                                d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                              />
+                              <path
+                                fill="#4285F4"
+                                d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                              />
+                              <path
+                                fill="#FBBC05"
+                                d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                              />
+                              <path
+                                fill="#34A853"
+                                d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                              />
+                            </svg>
+                            <span>{connectingGoogle ? "Conectando…" : "Conectar com Google"}</span>
+                          </button>
+
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={SETTINGS_FOCUS_RING}
                             onClick={() => void cloud.connectDemo()}
                           >
-                            Ativar Modo Demonstração Local
+                            Modo Demonstração
                           </Button>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              disabled={connectingGoogle}
-                              onClick={async () => {
-                                setConnectingGoogle(true);
-                                await cloud.connectGoogle();
-                                setConnectingGoogle(false);
-                              }}
-                              className="inline-flex h-9 cursor-pointer items-center gap-2.5 rounded-md border border-[#747775] bg-white px-3.5 text-sm font-medium text-[#1f1f1f] transition-colors hover:bg-[#f2f2f2] disabled:opacity-60"
-                            >
-                              <svg
-                                className="h-4 w-4 shrink-0"
-                                viewBox="0 0 48 48"
-                                aria-hidden="true"
-                              >
-                                <path
-                                  fill="#EA4335"
-                                  d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                                />
-                                <path
-                                  fill="#4285F4"
-                                  d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                                />
-                                <path
-                                  fill="#FBBC05"
-                                  d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                                />
-                                <path
-                                  fill="#34A853"
-                                  d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                                />
-                              </svg>
-                              <span>
-                                {connectingGoogle ? "Conectando…" : "Conectar com Google"}
-                              </span>
-                            </button>
-
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => void cloud.connectDemo()}
-                            >
-                              Modo Demonstração
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  {IS_DEMO_MODE ? (
-                    <p className="text-xs text-white/55">
-                      Modo Demonstração ativo: o login Google fica desativado nesta vitrine pública.
-                      Use o Modo Demonstração Local para testar toda a sincronização de forma
-                      simulada no navegador.
-                    </p>
-                  ) : (
-                    !cloud.hasViteClientId && (
-                      <p className="text-xs text-white/55">
-                        {cloud.hasFirebaseOAuth
-                          ? "Ambiente de preview pronto para login Google real ou Modo Demonstração Local. Para uso standalone fora deste ambiente, defina VITE_GOOGLE_CLIENT_ID no .env."
-                          : "VITE_GOOGLE_CLIENT_ID não configurado neste ambiente. Use o Modo Demonstração Local para testar toda a sincronização."}
-                      </p>
-                    )
-                  )}
-
-                  {cloud.lastError && <p className="text-xs text-destructive">{cloud.lastError}</p>}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="text-xs text-white/55 tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55 tabular-nums">
+                    <span>
                       {cloud.lastSyncAt
                         ? `Última sincronização: ${new Date(cloud.lastSyncAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
                         : "Estrutura padrão: /SAUDADES/{roms,saves,bios,config}/ e config/library.json"}
@@ -852,663 +951,834 @@ function SettingsPanel({
                           · {cloud.pendingSavesCount} save(s) aguardando internet
                         </span>
                       )}
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="brand"
-                      disabled={!cloud.isConnected || cloud.isSyncing}
-                      onClick={() => void cloud.syncLibraryNow({ silent: false })}
-                    >
-                      <RefreshCw className={cn("h-3.5 w-3.5", cloud.isSyncing && "animate-spin")} />
-                      {cloud.isSyncing ? "Sincronizando…" : "Sincronizar biblioteca agora"}
-                    </Button>
-                  </div>
-                </section>
-
-                {/* Envio manual de ROMs em fila e cache local */}
-                <section className="grid gap-3 pb-6 border-b border-white/10">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
-                        Envio de ROMs e cache local
-                      </h3>
-                      <p className="mt-0.5 text-xs text-white/55">
-                        Nenhuma ROM é enviada automaticamente. Envie suas ROMs locais sob demanda
-                        para jogar no celular ou em outro PC, e limpe o cache local quando quiser
-                        liberar espaço (saves e arquivos no Drive permanecem intactos).
-                      </p>
-                    </div>
-                  </div>
-
-                  {largePendingUploadCount > 0 && (
-                    <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                      {largePendingUploadCount}{" "}
-                      {largePendingUploadCount === 1
-                        ? "jogo pendente passa de 100 MB."
-                        : "jogos pendentes passam de 100 MB."}{" "}
-                      O envio pode levar mais tempo dependendo da sua conexão.
-                    </p>
-                  )}
-
-                  {cloud.romUploadQueue &&
-                    (cloud.romUploadQueue.active || cloud.romUploadQueue.total > 0) && (
-                      <div
-                        data-testid="batch-rom-upload-progress"
-                        className="grid gap-2.5 rounded-xl border border-white/12 bg-black/35 p-3.5 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-white tabular-nums">
-                            {cloud.romUploadQueue.active
-                              ? `Enviando ${
-                                  cloud.romUploadQueue.completed +
-                                  cloud.romUploadQueue.skipped +
-                                  cloud.romUploadQueue.failed +
-                                  1
-                                } de ${cloud.romUploadQueue.total}`
-                              : cloud.romUploadQueue.cancelled
-                                ? "Envio cancelado"
-                                : "Fila de envio concluída"}
-                          </span>
-                          <span className="text-white/60 tabular-nums">
-                            {cloud.romUploadQueue.completed} enviada(s)
-                            {cloud.romUploadQueue.skipped > 0
-                              ? ` · ${cloud.romUploadQueue.skipped} já no Drive`
-                              : ""}
-                            {cloud.romUploadQueue.failed > 0
-                              ? ` · ${cloud.romUploadQueue.failed} falha(s)`
-                              : ""}
-                          </span>
-                        </div>
-                        <Progress
-                          value={Math.round(
-                            ((cloud.romUploadQueue.completed +
-                              cloud.romUploadQueue.skipped +
-                              cloud.romUploadQueue.failed) /
-                              Math.max(1, cloud.romUploadQueue.total)) *
-                              100,
-                          )}
-                          className="h-1.5 bg-white/10"
-                        />
-
-                        {cloud.romUploadQueue.active && cloud.romUploadQueue.currentTitle && (
-                          <div className="grid gap-1">
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-white/70 tabular-nums">
-                              <span className="truncate">{cloud.romUploadQueue.currentTitle}</span>
-                              <span className="shrink-0">
-                                {cloud.romUploadQueue.currentPct}%
-                                {cloud.romUploadQueue.currentTotalBytes > 0
-                                  ? ` · ${formatBytes(cloud.romUploadQueue.currentSentBytes)} / ${formatBytes(cloud.romUploadQueue.currentTotalBytes)}`
-                                  : ""}
-                              </span>
-                            </div>
-                            <Progress
-                              value={cloud.romUploadQueue.currentPct}
-                              className="h-1 bg-white/10"
-                            />
-                          </div>
-                        )}
-
-                        {cloud.romUploadQueue.errors.length > 0 && (
-                          <div className="grid gap-1.5 border-t border-white/10 pt-2">
-                            {cloud.romUploadQueue.errors.map((err) => (
-                              <div
-                                key={err.gameId}
-                                className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
-                              >
-                                <span className="text-rose-300">
-                                  <strong>{err.title}:</strong> {err.message}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={cloud.romUploadQueue?.active}
-                                  onClick={() => {
-                                    const g = games.find((item) => item.id === err.gameId);
-                                    if (g) void cloud.startBatchRomUpload?.([g]);
-                                  }}
-                                  className="cursor-pointer font-medium text-brand underline-offset-2 hover:underline disabled:opacity-50"
-                                >
-                                  Tentar novamente
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {cloud.romUploadQueue?.active ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        data-testid="cancel-batch-rom-upload-btn"
-                        onClick={() => cloud.cancelBatchRomUpload?.()}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Cancelar envio
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="console"
-                        data-testid="start-batch-rom-upload-btn"
-                        disabled={!cloud.isConnected || pendingUploadGames.length === 0}
-                        onClick={() => void cloud.startBatchRomUpload?.()}
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        Enviar biblioteca conectada para o Drive
-                        {pendingUploadGames.length > 0 ? ` (${pendingUploadGames.length})` : ""}
-                      </Button>
-                    )}
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      data-testid="clear-local-rom-cache-btn"
-                      disabled={clearingRomCache}
-                      onClick={async () => {
-                        setClearingRomCache(true);
-                        try {
-                          const res = cloud.clearDownloadedRomCache
-                            ? await cloud.clearDownloadedRomCache()
-                            : { freedBytes: await emuMgr.clearGameCache() };
-                          toast("Cache local de ROMs limpo", {
-                            description: `${formatBytes(res.freedBytes)} liberados. Arquivos no Google Drive e saves foram mantidos.`,
-                          });
-                        } catch (err) {
-                          toast.error("Não foi possível limpar o cache de ROMs", {
-                            description: err instanceof Error ? err.message : undefined,
-                          });
-                        } finally {
-                          setClearingRomCache(false);
-                        }
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {clearingRomCache ? "Limpando…" : "Limpar cache local de ROMs"}
-                    </Button>
-                  </div>
-                </section>
-
-                {/* Pasta configurada no Google Drive */}
-                <section className="grid gap-2.5 pb-6 border-b border-white/10">
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      Pasta de jogos no Google Drive (opcional)
-                    </p>
-                    <p className="text-xs text-white/55">
-                      Por padrão o índice lê /SAUDADES/roms/&lt;console&gt;/ apenas por metadados,
-                      sem baixar ROMs automaticamente. Informe outro caminho se sua pasta tiver
-                      outro nome.
-                    </p>
-                  </div>
-                  <Input
-                    value={settings.driveFolderPath ?? ""}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      clearDriveFolderCache();
-                      updateSettings({ driveFolderPath: raw.trim() ? raw : null });
-                    }}
-                    placeholder="/SAUDADES/"
-                    aria-label="Pasta raiz no Google Drive"
-                    className="h-9 max-w-md text-xs"
-                  />
-                </section>
-
-                {/* Sincronização automática */}
-                <label className="flex cursor-pointer items-center justify-between gap-4 pb-6 border-b border-white/10">
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      Sincronização automática ao abrir o app
-                    </p>
-                    <p className="text-xs text-white/55">
-                      Indexa metadados das ROMs no Google Drive, mescla catálogo e envia saves
-                      pendentes.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={settings.autoSyncDrive}
-                    onCheckedChange={(v) => updateSettings({ autoSyncDrive: v })}
-                  />
-                </label>
-
-                {/* Política de atualização de saves */}
-                <section className="grid gap-3">
-                  <div>
-                    <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
-                      Ao detectar um save mais recente
-                    </h3>
-                    <p className="text-xs text-white/55">
-                      Define como o SAUDADES deve agir ao encontrar diferença de horário entre o
-                      save do PC e o do Google Drive.
-                    </p>
-                  </div>
-                  <div className="divide-y divide-white/10">
-                    {SAVE_POLICY_OPTIONS.map((opt) => {
-                      const selected = settings.saveConflictPolicy === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => updateSettings({ saveConflictPolicy: opt.value })}
-                          className={cn(
-                            "flex w-full cursor-pointer items-start justify-between gap-3 py-3 text-left transition-colors",
-                            selected ? "text-white" : "text-white/65 hover:text-white",
-                          )}
-                        >
-                          <div>
-                            <p
-                              className={cn(
-                                "text-sm font-medium",
-                                selected ? "text-brand" : "text-white",
-                              )}
-                            >
-                              {opt.label}
-                            </p>
-                            <p className="text-xs text-white/55">{opt.description}</p>
-                          </div>
-                          {selected && <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              </div>
-            ) : tab === "catalog" ? (
-              <div className="grid gap-6">
-                {/* 1G1R */}
-                <label className="flex cursor-pointer items-center justify-between gap-4 pb-6 border-b border-white/10">
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      Agrupar revisões e regiões (1G1R — 1 Game, 1 ROM)
-                    </p>
-                    <p className="text-xs text-white/55">
-                      Evita duplicar várias versões do mesmo jogo na aba Coleção completa (prioriza
-                      Brazil, USA e World).
-                    </p>
-                  </div>
-                  <Switch
-                    checked={settings.catalog1G1R}
-                    onCheckedChange={(v) => updateSettings({ catalog1G1R: v })}
-                  />
-                </label>
-
-                {/* Catálogos oficiais libretro-database + IndexedDB */}
-                <section className="grid gap-3 pb-6 border-b border-white/10">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Database className="h-4 w-4 text-brand" />
-                      <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
-                        Catálogos .dat no IndexedDB
-                      </h3>
-                    </div>
-                    <span className="text-xs text-white/55 tabular-nums">
-                      {Object.keys(dat.summaries).length} console(s) em cache ·{" "}
-                      {Object.values(dat.summaries)
-                        .reduce((sum, s) => sum + s.entryCount, 0)
-                        .toLocaleString("pt-BR")}{" "}
-                      entradas
                     </span>
+                    {IS_DEMO_MODE ? (
+                      <span className="text-[11px] text-white/50">
+                        Login Google desativado nesta vitrine pública (use Demonstração Local).
+                      </span>
+                    ) : (
+                      !cloud.hasViteClientId && (
+                        <span className="text-[11px] text-white/50">
+                          {cloud.hasFirebaseOAuth
+                            ? "Preview pronto para login Google real ou Demonstração Local."
+                            : "VITE_GOOGLE_CLIENT_ID não configurado (use Demonstração Local)."}
+                        </span>
+                      )
+                    )}
                   </div>
 
-                  <p className="text-xs text-white/60">
-                    Os arquivos .dat contêm apenas nomes oficiais e hashes (CRC32/SHA-1) do padrão
-                    Dat-o-Matic (No-Intro), Redump e FBNeo. Nenhuma ROM é baixada por eles.
-                  </p>
+                  {cloud.lastError && <p className="text-xs text-destructive">{cloud.lastError}</p>}
+                </section>
 
-                  {dat.batchProgress && (
-                    <div className="grid gap-1.5">
-                      <div className="flex items-center justify-between text-xs text-white/60 tabular-nums">
-                        <span>
-                          Baixando{" "}
-                          {getSystem(dat.batchProgress.systemId)?.name ??
-                            dat.batchProgress.systemId}
-                          …
-                        </span>
-                        <span>
-                          {dat.batchProgress.current} / {dat.batchProgress.total}
-                        </span>
+                {/* Duas colunas abaixo: Sincronização & Conflitos | Envio de ROMs & Cache Local */}
+                <div className="grid gap-8 xl:grid-cols-2 xl:gap-10">
+                  {/* Coluna Esquerda: Sincronização & Conflitos */}
+                  <section className="grid content-start gap-5">
+                    <h3 className="border-b border-white/10 pb-2 font-display text-xs font-semibold uppercase tracking-wider text-white/60">
+                      Sincronização & Conflitos
+                    </h3>
+
+                    <label className="flex cursor-pointer items-center justify-between gap-4">
+                      <div className="max-w-prose">
+                        <p className="text-sm font-medium text-white">
+                          Sincronização automática ao abrir o app
+                        </p>
+                        <p className="text-xs text-white/55">
+                          Mescla catálogo, metadados e envia saves pendentes.
+                        </p>
                       </div>
-                      <Progress
-                        value={Math.round(
-                          (dat.batchProgress.current / Math.max(1, dat.batchProgress.total)) * 100,
-                        )}
-                        className="h-1.5 bg-white/10"
+                      <Switch
+                        checked={settings.autoSyncDrive}
+                        onCheckedChange={(v) => updateSettings({ autoSyncDrive: v })}
+                      />
+                    </label>
+
+                    <div className="grid gap-2 border-t border-white/10 pt-4">
+                      <div className="max-w-prose">
+                        <p className="text-sm font-medium text-white">
+                          Pasta de jogos no Google Drive (opcional)
+                        </p>
+                        <p className="text-xs text-white/55">
+                          Padrão: <span className="font-mono">/SAUDADES/roms/&lt;console&gt;/</span>{" "}
+                          (lê apenas metadados).
+                        </p>
+                      </div>
+                      <Input
+                        value={settings.driveFolderPath ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          clearDriveFolderCache();
+                          updateSettings({ driveFolderPath: raw.trim() ? raw : null });
+                        }}
+                        placeholder="/SAUDADES/"
+                        aria-label="Pasta raiz no Google Drive"
+                        className="h-9 w-full max-w-lg text-xs"
                       />
                     </div>
-                  )}
 
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="brand"
-                      disabled={Boolean(dat.batchProgress)}
-                      onClick={() => void dat.downloadAllOfficialCatalogs()}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {dat.batchProgress
-                        ? "Baixando catálogos…"
-                        : "Baixar/Atualizar catálogos oficiais (.dat)"}
-                    </Button>
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={
-                        Boolean(dat.batchProgress) || Object.keys(dat.summaries).length === 0
-                      }
-                      onClick={() => void dat.clearAllCatalogs()}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Limpar cache de .dat
-                    </Button>
-                  </div>
-                </section>
-
-                {/* Importação manual Dat-o-Matic / Redump por console */}
-                <section className="grid gap-3 pb-6 border-b border-white/10">
-                  <div>
-                    <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
-                      Importar arquivo .dat do Dat-o-Matic / Redump
-                    </h3>
-                    <p className="text-xs text-white/55">
-                      Selecione o console e importe qualquer arquivo .dat XML oficial baixado
-                      diretamente do Dat-o-Matic, Redump ou FBNeo.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="Selecionar console para importar .dat"
-                      value={selectedDatSystem}
-                      onChange={(e) => setSelectedDatSystem(e.target.value)}
-                      className="h-9 min-w-[220px] flex-1 rounded-md border border-white/15 bg-black/50 px-3 text-sm text-white"
-                    >
-                      {SYSTEMS.map((sys) => (
-                        <option key={sys.id} value={sys.id}>
-                          {sys.name} ({sys.year})
-                        </option>
-                      ))}
-                    </select>
-
-                    <input
-                      ref={datFileInputRef}
-                      type="file"
-                      accept=".dat,.xml"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (!file) return;
-                        await dat.importManualCatalog(selectedDatSystem, file);
-                      }}
-                    />
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={Boolean(dat.loadingSystemIds[selectedDatSystem])}
-                      onClick={() => void dat.downloadOfficialCatalog(selectedDatSystem)}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {dat.loadingSystemIds[selectedDatSystem]
-                        ? "Carregando…"
-                        : "Baixar deste console"}
-                    </Button>
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="brand"
-                      disabled={Boolean(dat.loadingSystemIds[selectedDatSystem])}
-                      onClick={() => datFileInputRef.current?.click()}
-                    >
-                      <FileUp className="h-3.5 w-3.5" />
-                      Importar .dat
-                    </Button>
-                  </div>
-
-                  <div className="pt-1 text-xs text-white/60">
-                    {(() => {
-                      const summary = dat.summaries[selectedDatSystem];
-                      const spec = getDatSource(selectedDatSystem);
-                      return (
-                        <>
-                          <p>
-                            <strong className="text-white">Status:</strong>{" "}
-                            {summary
-                              ? `${summary.entryCount.toLocaleString("pt-BR")} jogos em cache (${summary.isManualImport ? "Importado manualmente" : "libretro-database"})`
-                              : "Não baixado neste dispositivo"}
-                          </p>
-                          {spec?.notes && (
-                            <p className="mt-1 text-[11px] text-white/45">{spec.notes}</p>
-                          )}
-                        </>
-                      );
-                    })()}
-                  </div>
-                </section>
-
-                {/* Verificador de integridade da biblioteca */}
-                <section className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="h-4 w-4 text-brand" />
-                      <p className="text-sm font-medium text-white">
-                        Verificação de Hashes (CRC32 / SHA-1)
-                      </p>
-                    </div>
-                    <p className="mt-0.5 text-xs text-white/55 tabular-nums">
-                      {lastVerifySummary
-                        ? `Última verificação: ${lastVerifySummary.verified} verificado(s) · ${lastVerifySummary.unverified} não verificado(s)/hack(s) de ${lastVerifySummary.checked} ROM(s).`
-                        : "Compara suas ROMs locais e do Google Drive com os catálogos .dat para aplicar o selo Verificado Dat-o-Matic."}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="brand"
-                    disabled={dat.verifying}
-                    onClick={async () => {
-                      const res = await dat.verifyEntireLibrary();
-                      setLastVerifySummary(res);
-                    }}
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    {dat.verifying ? "Verificando…" : "Verificar biblioteca no Dat-o-Matic agora"}
-                  </Button>
-                </section>
-              </div>
-            ) : tab === "scraper" ? (
-              <MediaScraperTab />
-            ) : (
-              <div className="grid gap-6">
-                {/* Sub-navegação da aba Emuladores (underline tabs) */}
-                <div className="flex flex-wrap items-center gap-6 border-b border-white/10">
-                  {[
-                    { id: "config" as const, label: "Configurações dos Emuladores" },
-                    { id: "downloads" as const, label: "Downloads & Cache" },
-                    { id: "bios" as const, label: "Arquivos de BIOS" },
-                  ].map((sub) => (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => setEmuSubTab(sub.id)}
-                      className={cn(
-                        "-mb-px cursor-pointer border-b-2 pb-2.5 font-display text-xs font-semibold uppercase tracking-wider transition-colors",
-                        emuSubTab === sub.id
-                          ? "border-brand text-white"
-                          : "border-transparent text-white/55 hover:text-white",
-                      )}
-                    >
-                      {sub.label}
-                      {sub.id === "downloads" && emuMgr.updatableCount > 0 && (
-                        <span className="ml-2 text-[11px] font-bold text-brand tabular-nums">
-                          {emuMgr.updatableCount}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-
-                {emuSubTab === "config" ? (
-                  <EmulatorConfigPanel />
-                ) : emuSubTab === "downloads" ? (
-                  <div className="grid gap-6">
-                    {/* Cabeçalho de verificação de atualizações */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
+                    <div className="grid gap-2 border-t border-white/10 pt-4">
                       <div>
                         <p className="text-sm font-medium text-white">
-                          Verificador oficial (GitHub Releases / Dolphin)
+                          Ao detectar um save mais recente
                         </p>
-                        <p className="text-xs text-white/55 tabular-nums">
-                          {emuMgr.lastCheckedAt
-                            ? `Última verificação: ${new Date(emuMgr.lastCheckedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · Cache 6h`
-                            : "Verificação automática com cache de 6 horas e ETag"}
-                          {emuMgr.rateLimitRemaining !== null &&
-                            ` · Cota GitHub: ${emuMgr.rateLimitRemaining} req`}
+                        <p className="text-xs text-white/55">
+                          Política para diferença de horário entre PC e Google Drive.
                         </p>
                       </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={emuMgr.checkingUpdates}
-                        onClick={() => void emuMgr.checkForUpdates(true)}
+                      <div
+                        role="radiogroup"
+                        aria-label="Ao detectar um save mais recente"
+                        className="grid gap-1 rounded-xl bg-white/[0.04] p-1"
                       >
-                        <RefreshCw
-                          className={cn("h-3.5 w-3.5", emuMgr.checkingUpdates && "animate-spin")}
-                        />
-                        {emuMgr.checkingUpdates ? "Verificando…" : "Verificar atualizações agora"}
-                      </Button>
-                    </div>
-
-                    {/* Cache Local */}
-                    <section className="grid gap-3 border-b border-white/10 pb-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <HardDrive className="h-4 w-4 text-brand" />
-                          <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
-                            Cache Local
-                          </h3>
-                        </div>
-                        <span className="text-xs text-white/55 tabular-nums">
-                          Uso total:{" "}
-                          <strong className="text-white">
-                            {formatBytes(emuMgr.cacheStats.totalBytes)}
-                          </strong>{" "}
-                          ({formatBytes(emuMgr.cacheStats.emulatorsBytes)} emuladores ·{" "}
-                          {formatBytes(emuMgr.cacheStats.romsBytes)} jogos)
-                        </span>
-                      </div>
-
-                      {emuMgr.paths && (
-                        <p className="truncate text-[11px] text-white/45">
-                          Pasta de dados: {emuMgr.paths.userData}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="mr-1 text-xs text-white/55">Limite máximo:</span>
-                          {CACHE_LIMIT_OPTIONS.map((opt) => (
+                        {SAVE_POLICY_OPTIONS.map((opt) => {
+                          const selected = settings.saveConflictPolicy === opt.value;
+                          return (
                             <button
-                              key={opt.label}
+                              key={opt.value}
                               type="button"
-                              onClick={() => {
-                                updateSettings({ cacheLimitGb: opt.value });
-                                void emuMgr.pruneToLimit(opt.value);
-                              }}
+                              role="radio"
+                              aria-checked={selected}
+                              onClick={() => updateSettings({ saveConflictPolicy: opt.value })}
                               className={cn(
-                                "cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors",
-                                settings.cacheLimitGb === opt.value
-                                  ? "border-brand bg-brand/20 text-white"
-                                  : "border-white/10 bg-white/[0.02] text-white/60 hover:text-white",
+                                "flex w-full cursor-pointer items-start justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
+                                SETTINGS_FOCUS_RING,
+                                selected
+                                  ? "bg-brand/15 text-white"
+                                  : "text-white/65 hover:bg-white/[0.05] hover:text-white",
                               )}
                             >
-                              {opt.label}
+                              <div>
+                                <p
+                                  className={cn(
+                                    "text-xs font-semibold",
+                                    selected ? "text-brand" : "text-white",
+                                  )}
+                                >
+                                  {opt.label}
+                                </p>
+                                <p className="text-[11px] text-white/55">{opt.description}</p>
+                              </div>
+                              {selected && <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" />}
                             </button>
-                          ))}
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Coluna Direita: Envio de ROMs & Cache Local */}
+                  <section className="grid content-start gap-4">
+                    <h3 className="border-b border-white/10 pb-2 font-display text-xs font-semibold uppercase tracking-wider text-white/60">
+                      Envio de ROMs & Cache Local
+                    </h3>
+                    <p className="max-w-prose text-xs text-white/55">
+                      Envie suas ROMs locais sob demanda para jogar em outro dispositivo. Limpar o
+                      cache local libera espaço sem apagar saves nem arquivos no Drive.
+                    </p>
+
+                    {largePendingUploadCount > 0 && (
+                      <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                        {largePendingUploadCount}{" "}
+                        {largePendingUploadCount === 1
+                          ? "jogo pendente passa de 100 MB."
+                          : "jogos pendentes passam de 100 MB."}{" "}
+                        O envio pode levar mais tempo dependendo da sua conexão.
+                      </p>
+                    )}
+
+                    {cloud.romUploadQueue &&
+                      (cloud.romUploadQueue.active || cloud.romUploadQueue.total > 0) && (
+                        <div
+                          data-testid="batch-rom-upload-progress"
+                          className="grid gap-2.5 rounded-xl border border-white/12 bg-black/35 p-3.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-white tabular-nums">
+                              {cloud.romUploadQueue.active
+                                ? `Enviando ${
+                                    cloud.romUploadQueue.completed +
+                                    cloud.romUploadQueue.skipped +
+                                    cloud.romUploadQueue.failed +
+                                    1
+                                  } de ${cloud.romUploadQueue.total}`
+                                : cloud.romUploadQueue.cancelled
+                                  ? "Envio cancelado"
+                                  : "Fila de envio concluída"}
+                            </span>
+                            <span className="text-white/60 tabular-nums">
+                              {cloud.romUploadQueue.completed} enviada(s)
+                              {cloud.romUploadQueue.skipped > 0
+                                ? ` · ${cloud.romUploadQueue.skipped} já no Drive`
+                                : ""}
+                              {cloud.romUploadQueue.failed > 0
+                                ? ` · ${cloud.romUploadQueue.failed} falha(s)`
+                                : ""}
+                            </span>
+                          </div>
+                          <Progress
+                            value={Math.round(
+                              ((cloud.romUploadQueue.completed +
+                                cloud.romUploadQueue.skipped +
+                                cloud.romUploadQueue.failed) /
+                                Math.max(1, cloud.romUploadQueue.total)) *
+                                100,
+                            )}
+                            className="h-1.5 bg-white/10"
+                          />
+
+                          {cloud.romUploadQueue.active && cloud.romUploadQueue.currentTitle && (
+                            <div className="grid gap-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-white/70 tabular-nums">
+                                <span className="truncate">
+                                  {cloud.romUploadQueue.currentTitle}
+                                </span>
+                                <span className="shrink-0">
+                                  {cloud.romUploadQueue.currentPct}%
+                                  {cloud.romUploadQueue.currentTotalBytes > 0
+                                    ? ` · ${formatBytes(cloud.romUploadQueue.currentSentBytes)} / ${formatBytes(cloud.romUploadQueue.currentTotalBytes)}`
+                                    : ""}
+                                </span>
+                              </div>
+                              <Progress
+                                value={cloud.romUploadQueue.currentPct}
+                                className="h-1 bg-white/10"
+                              />
+                            </div>
+                          )}
+
+                          {cloud.romUploadQueue.errors.length > 0 && (
+                            <div className="grid gap-1.5 border-t border-white/10 pt-2">
+                              {cloud.romUploadQueue.errors.map((err) => (
+                                <div
+                                  key={err.gameId}
+                                  className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                                >
+                                  <span className="text-rose-300">
+                                    <strong>{err.title}:</strong> {err.message}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={cloud.romUploadQueue?.active}
+                                    onClick={() => {
+                                      const g = games.find((item) => item.id === err.gameId);
+                                      if (g) void cloud.startBatchRomUpload?.([g]);
+                                    }}
+                                    className={cn(
+                                      "cursor-pointer rounded font-medium text-brand underline-offset-2 hover:underline disabled:opacity-50",
+                                      SETTINGS_FOCUS_RING,
+                                    )}
+                                  >
+                                    Tentar novamente
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
+                      )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {cloud.romUploadQueue?.active ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={async () => {
-                            const freed = await emuMgr.clearGameCache();
-                            toast("Cache de jogos limpo", {
-                              description: `${formatBytes(freed)} liberados. Saves e memcards preservados.`,
-                            });
-                          }}
+                          className={SETTINGS_FOCUS_RING}
+                          data-testid="cancel-batch-rom-upload-btn"
+                          onClick={() => cloud.cancelBatchRomUpload?.()}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Cancelar envio
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="console"
+                          className={SETTINGS_FOCUS_RING}
+                          data-testid="start-batch-rom-upload-btn"
+                          disabled={!cloud.isConnected || pendingUploadGames.length === 0}
+                          onClick={() => void cloud.startBatchRomUpload?.()}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Enviar biblioteca conectada para o Drive
+                          {pendingUploadGames.length > 0 ? ` (${pendingUploadGames.length})` : ""}
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Cache local unificado com confirmação em 2 cliques */}
+                    <div className="mt-1 grid gap-2 border-t border-white/10 pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-white">ROMs em cache local</span>
+                        <span className="text-white/55 tabular-nums">
+                          {formatBytes(emuMgr.cacheStats.romsBytes)} ocupados
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {confirmClearCloudCache ? (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              className={SETTINGS_FOCUS_RING}
+                              data-testid="clear-local-rom-cache-btn"
+                              disabled={clearingRomCache}
+                              onClick={() => void handleClearRomCache()}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              {clearingRomCache ? "Limpando…" : "Confirmar limpeza"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className={SETTINGS_FOCUS_RING}
+                              disabled={clearingRomCache}
+                              onClick={() => setConfirmClearCloudCache(false)}
+                            >
+                              Cancelar
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={SETTINGS_FOCUS_RING}
+                            data-testid="clear-local-rom-cache-btn"
+                            disabled={clearingRomCache}
+                            onClick={() => setConfirmClearCloudCache(true)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {clearingRomCache ? "Limpando…" : "Limpar cache local de ROMs"}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            ) : tab === "catalog" ? (
+              <div className="grid gap-6">
+                {/* Topo compacto: indicadores + 1G1R + Verificador de Hashes */}
+                <section className="grid gap-4 border-b border-white/10 pb-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs tabular-nums">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                          Consoles em cache
+                        </p>
+                        <p className="font-display text-lg font-bold text-white">
+                          {datSummaryList.length}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                          Entradas .dat
+                        </p>
+                        <p className="font-display text-lg font-bold text-white">
+                          {datTotalEntries.toLocaleString("pt-BR")}
+                        </p>
+                      </div>
+                      {lastVerifySummary && (
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                            Última verificação
+                          </p>
+                          <p className="font-display text-sm font-semibold text-emerald-300">
+                            {lastVerifySummary.verified} OK · {lastVerifySummary.unverified}{" "}
+                            pendente(s) de {lastVerifySummary.checked}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="brand"
+                        className={SETTINGS_FOCUS_RING}
+                        disabled={dat.verifying}
+                        onClick={async () => {
+                          const res = await dat.verifyEntireLibrary();
+                          setLastVerifySummary(res);
+                        }}
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        {dat.verifying
+                          ? "Verificando…"
+                          : "Verificar biblioteca no Dat-o-Matic agora"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <label className="flex cursor-pointer items-center justify-between gap-4 border-t border-white/10 pt-3">
+                    <div className="max-w-prose">
+                      <p className="text-sm font-medium text-white">
+                        Agrupar revisões e regiões (1G1R — 1 Game, 1 ROM)
+                      </p>
+                      <p className="text-xs text-white/55">
+                        Evita duplicar várias versões do mesmo jogo na aba Coleção completa
+                        (prioriza Brazil, USA e World).
+                      </p>
+                    </div>
+                    <Switch
+                      checked={settings.catalog1G1R}
+                      onCheckedChange={(v) => updateSettings({ catalog1G1R: v })}
+                    />
+                  </label>
+                </section>
+
+                {/* Grade 2 colunas: Catálogos oficiais | Importação manual */}
+                <div className="grid gap-8 xl:grid-cols-2 xl:gap-10">
+                  <section className="grid content-start gap-3">
+                    <div className="flex items-center gap-2 border-b border-white/10 pb-2">
+                      <Database className="h-4 w-4 text-brand" aria-hidden="true" />
+                      <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
+                        Catálogos .dat no IndexedDB
+                      </h3>
+                    </div>
+
+                    <p className="max-w-prose text-xs text-white/60">
+                      Contém apenas nomes oficiais e hashes (CRC32/SHA-1) de No-Intro, Redump e
+                      FBNeo. Nenhuma ROM é baixada.
+                    </p>
+
+                    {dat.batchProgress && (
+                      <div className="grid gap-1.5">
+                        <div className="flex items-center justify-between text-xs text-white/60 tabular-nums">
+                          <span>
+                            Baixando{" "}
+                            {getSystem(dat.batchProgress.systemId)?.name ??
+                              dat.batchProgress.systemId}
+                            …
+                          </span>
+                          <span>
+                            {dat.batchProgress.current} / {dat.batchProgress.total}
+                          </span>
+                        </div>
+                        <Progress
+                          value={Math.round(
+                            (dat.batchProgress.current / Math.max(1, dat.batchProgress.total)) *
+                              100,
+                          )}
+                          className="h-1.5 bg-white/10"
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="brand"
+                        className={SETTINGS_FOCUS_RING}
+                        disabled={Boolean(dat.batchProgress)}
+                        onClick={() => void dat.downloadAllOfficialCatalogs()}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {dat.batchProgress
+                          ? "Baixando catálogos…"
+                          : "Baixar/Atualizar catálogos oficiais (.dat)"}
+                      </Button>
+
+                      {confirmClearDat ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            className={SETTINGS_FOCUS_RING}
+                            disabled={Boolean(dat.batchProgress)}
+                            onClick={() => {
+                              void dat.clearAllCatalogs();
+                              setConfirmClearDat(false);
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Confirmar limpeza
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={SETTINGS_FOCUS_RING}
+                            onClick={() => setConfirmClearDat(false)}
+                          >
+                            Cancelar
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className={SETTINGS_FOCUS_RING}
+                          disabled={Boolean(dat.batchProgress) || datSummaryList.length === 0}
+                          onClick={() => setConfirmClearDat(true)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          Limpar cache de jogos (manter saves)
+                          Limpar cache de .dat
+                        </Button>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="grid content-start gap-3">
+                    <div className="flex items-center gap-2 border-b border-white/10 pb-2">
+                      <FileUp className="h-4 w-4 text-brand" aria-hidden="true" />
+                      <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
+                        Importar arquivo .dat do Dat-o-Matic / Redump
+                      </h3>
+                    </div>
+
+                    <div className="grid gap-2">
+                      <select
+                        aria-label="Selecionar console para importar .dat"
+                        value={selectedDatSystem}
+                        onChange={(e) => setSelectedDatSystem(e.target.value)}
+                        className={cn(
+                          "h-9 w-full rounded-md border border-white/15 bg-black/50 px-3 text-sm text-white",
+                          SETTINGS_FOCUS_RING,
+                        )}
+                      >
+                        {SYSTEMS.map((sys) => (
+                          <option key={sys.id} value={sys.id}>
+                            {sys.name} ({sys.year})
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        ref={datFileInputRef}
+                        type="file"
+                        accept=".dat,.xml"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          await dat.importManualCatalog(selectedDatSystem, file);
+                        }}
+                      />
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className={SETTINGS_FOCUS_RING}
+                          disabled={Boolean(dat.loadingSystemIds[selectedDatSystem])}
+                          onClick={() => void dat.downloadOfficialCatalog(selectedDatSystem)}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {dat.loadingSystemIds[selectedDatSystem]
+                            ? "Carregando…"
+                            : "Baixar deste console"}
+                        </Button>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="brand"
+                          className={SETTINGS_FOCUS_RING}
+                          disabled={Boolean(dat.loadingSystemIds[selectedDatSystem])}
+                          onClick={() => datFileInputRef.current?.click()}
+                        >
+                          <FileUp className="h-3.5 w-3.5" />
+                          Importar .dat
                         </Button>
                       </div>
-                    </section>
+                    </div>
 
-                    {/* Lista oficial de Emuladores */}
-                    <section className="grid gap-2">
-                      <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white/55">
-                        Emuladores portáteis oficiais ({EMULATORS.length})
-                      </h3>
-                      <div className="grid grid-cols-1 divide-y divide-white/10 xl:grid-cols-2 xl:gap-x-8 xl:divide-y-0">
-                        {EMULATORS.map((spec) => {
-                          const installed = emuMgr.manifest.emulators[spec.id];
-                          const update = emuMgr.updates[spec.id];
-                          const dl = emuMgr.activeDownloads[spec.id];
-                          const status =
-                            update?.status ?? (installed ? "up-to-date" : "not-installed");
-                          const sysNames =
-                            spec.systems.length > 4
-                              ? `${spec.systems.length} sistemas clássicos e portáteis`
-                              : spec.systems.map((id) => getSystem(id)?.name ?? id).join(", ");
+                    <div className="text-xs text-white/60">
+                      {(() => {
+                        const summary = dat.summaries[selectedDatSystem];
+                        const spec = getDatSource(selectedDatSystem);
+                        return (
+                          <>
+                            <p>
+                              <strong className="text-white">Status:</strong>{" "}
+                              {summary
+                                ? `${summary.entryCount.toLocaleString("pt-BR")} jogos em cache (${summary.isManualImport ? "Importado manualmente" : "libretro-database"})`
+                                : "Não baixado neste dispositivo"}
+                            </p>
+                            {spec?.notes && (
+                              <p className="mt-1 text-[11px] text-white/45">{spec.notes}</p>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </section>
+                </div>
+              </div>
+            ) : tab === "scraper" ? (
+              <MediaScraperTab />
+            ) : (
+              <div className="grid gap-5">
+                {/* Sub-navegação acessível da aba Emuladores */}
+                <div
+                  role="tablist"
+                  aria-label="Seções de emuladores"
+                  onKeyDown={(e) => {
+                    const idx = EMU_SUBTAB_ORDER.indexOf(emuSubTab);
+                    if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      selectEmuSubTabWithFocus(
+                        EMU_SUBTAB_ORDER[(idx + 1) % EMU_SUBTAB_ORDER.length]!,
+                      );
+                    } else if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      selectEmuSubTabWithFocus(
+                        EMU_SUBTAB_ORDER[
+                          (idx - 1 + EMU_SUBTAB_ORDER.length) % EMU_SUBTAB_ORDER.length
+                        ]!,
+                      );
+                    }
+                  }}
+                  className="flex flex-wrap items-center gap-6 border-b border-white/10"
+                >
+                  {(
+                    [
+                      { id: "config" as const, label: "Configurações dos Emuladores" },
+                      { id: "downloads" as const, label: "Downloads & Cache" },
+                      { id: "bios" as const, label: "Arquivos de BIOS" },
+                    ] as const
+                  ).map((sub) => {
+                    const active = emuSubTab === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        ref={(el) => {
+                          emuSubTabRefs.current[sub.id] = el;
+                        }}
+                        id={`emu-subtab-${sub.id}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        aria-controls={`emu-subpanel-${sub.id}`}
+                        onClick={() => setEmuSubTab(sub.id)}
+                        className={cn(
+                          "-mb-px cursor-pointer rounded-t border-b-2 px-1 pb-2.5 font-display text-xs font-semibold uppercase tracking-wider transition-colors",
+                          SETTINGS_FOCUS_RING,
+                          active
+                            ? "border-brand text-white"
+                            : "border-transparent text-white/55 hover:text-white",
+                        )}
+                      >
+                        {sub.label}
+                        {sub.id === "downloads" && emuMgr.updatableCount > 0 && (
+                          <span className="ml-2 text-[11px] font-bold text-brand tabular-nums">
+                            {emuMgr.updatableCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
 
-                          return (
-                            <div
-                              key={spec.id}
-                              className="grid gap-2 py-3.5 xl:border-b xl:border-white/10"
+                <div
+                  role="tabpanel"
+                  id={`emu-subpanel-${emuSubTab}`}
+                  aria-labelledby={`emu-subtab-${emuSubTab}`}
+                >
+                  {emuSubTab === "config" ? (
+                    <EmulatorConfigPanel />
+                  ) : emuSubTab === "downloads" ? (
+                    <div className="grid gap-6">
+                      {/* Verificador e Cache Local lado a lado em desktop largo */}
+                      <div className="grid gap-6 border-b border-white/10 pb-5 xl:grid-cols-2 xl:gap-10">
+                        <section className="grid content-start gap-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-medium text-white">
+                                Verificador oficial (GitHub Releases / Dolphin)
+                              </p>
+                              <p className="text-xs text-white/55 tabular-nums">
+                                {emuMgr.lastCheckedAt
+                                  ? `Última verificação: ${new Date(emuMgr.lastCheckedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · Cache 6h`
+                                  : "Verificação automática com cache de 6h e ETag"}
+                                {emuMgr.rateLimitRemaining !== null &&
+                                  ` · Cota GitHub: ${emuMgr.rateLimitRemaining} req`}
+                              </p>
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className={SETTINGS_FOCUS_RING}
+                              disabled={emuMgr.checkingUpdates}
+                              onClick={() => void emuMgr.checkForUpdates(true)}
                             >
-                              <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-display text-sm font-semibold text-white">
-                                      {spec.name}
-                                    </span>
-                                    {status === "not-installed" && (
-                                      <span className="text-xs text-white/50">
-                                        Não baixado
-                                        {update?.latestVersion
-                                          ? ` · Disponível ${update.latestVersion}`
-                                          : ""}
-                                      </span>
-                                    )}
-                                    {status === "up-to-date" && installed && (
-                                      <span className="text-xs font-medium text-emerald-400 tabular-nums">
-                                        Instalado {installed.version}
-                                      </span>
-                                    )}
-                                    {status === "update-available" && installed && (
-                                      <span className="text-xs font-semibold text-brand tabular-nums">
-                                        Atualização: {installed.version} → {update?.latestVersion}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="truncate text-xs text-white/50">{sysNames}</p>
-                                </div>
+                              <RefreshCw
+                                className={cn(
+                                  "h-3.5 w-3.5",
+                                  emuMgr.checkingUpdates && "animate-spin",
+                                )}
+                              />
+                              {emuMgr.checkingUpdates
+                                ? "Verificando…"
+                                : "Verificar atualizações agora"}
+                            </Button>
+                          </div>
+                        </section>
 
-                                <div className="flex shrink-0 items-center gap-2">
+                        <section className="grid content-start gap-3 xl:border-l xl:border-white/10 xl:pl-10">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <HardDrive className="h-4 w-4 text-brand" aria-hidden="true" />
+                              <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
+                                Cache Local
+                              </h3>
+                            </div>
+                            <span className="text-xs text-white/55 tabular-nums">
+                              Total:{" "}
+                              <strong className="text-white">
+                                {formatBytes(emuMgr.cacheStats.totalBytes)}
+                              </strong>{" "}
+                              ({formatBytes(emuMgr.cacheStats.emulatorsBytes)} emuladores ·{" "}
+                              {formatBytes(emuMgr.cacheStats.romsBytes)} jogos)
+                            </span>
+                          </div>
+
+                          {emuMgr.paths && (
+                            <p className="truncate text-[11px] text-white/45">
+                              Pasta de dados: {emuMgr.paths.userData}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div
+                              role="radiogroup"
+                              aria-label="Limite máximo de cache"
+                              className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-1"
+                            >
+                              {CACHE_LIMIT_OPTIONS.map((opt) => {
+                                const active = settings.cacheLimitGb === opt.value;
+                                return (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={active}
+                                    onClick={() => {
+                                      updateSettings({ cacheLimitGb: opt.value });
+                                      void emuMgr.pruneToLimit(opt.value);
+                                    }}
+                                    className={cn(
+                                      "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors",
+                                      SETTINGS_FOCUS_RING,
+                                      active
+                                        ? "bg-brand text-brand-foreground"
+                                        : "text-white/65 hover:bg-white/[0.06] hover:text-white",
+                                    )}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {confirmClearEmuCache ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="destructive"
+                                  className={SETTINGS_FOCUS_RING}
+                                  disabled={clearingRomCache}
+                                  onClick={() => void handleClearRomCache()}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  {clearingRomCache ? "Limpando…" : "Confirmar limpeza"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className={SETTINGS_FOCUS_RING}
+                                  disabled={clearingRomCache}
+                                  onClick={() => setConfirmClearEmuCache(false)}
+                                >
+                                  Cancelar
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className={SETTINGS_FOCUS_RING}
+                                disabled={clearingRomCache}
+                                onClick={() => setConfirmClearEmuCache(true)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Limpar cache de jogos (manter saves)
+                              </Button>
+                            )}
+                          </div>
+                        </section>
+                      </div>
+
+                      {/* Lista oficial de Emuladores */}
+                      <section className="grid gap-2">
+                        <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white/55">
+                          Emuladores portáteis oficiais ({EMULATORS.length})
+                        </h3>
+                        <div className="grid grid-cols-1 divide-y divide-white/10 xl:grid-cols-2 xl:gap-x-10 xl:divide-y-0">
+                          {EMULATORS.map((spec) => {
+                            const installed = emuMgr.manifest.emulators[spec.id];
+                            const update = emuMgr.updates[spec.id];
+                            const dl = emuMgr.activeDownloads[spec.id];
+                            const status =
+                              update?.status ?? (installed ? "up-to-date" : "not-installed");
+                            const sysNames =
+                              spec.systems.length > 4
+                                ? `${spec.systems.length} sistemas clássicos e portáteis`
+                                : spec.systems.map((id) => getSystem(id)?.name ?? id).join(", ");
+
+                            return (
+                              <div
+                                key={spec.id}
+                                className="grid gap-2 py-3 xl:border-b xl:border-white/10"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-display text-sm font-semibold text-white">
+                                        {spec.name}
+                                      </span>
+                                      {status === "not-installed" && (
+                                        <span className="text-xs text-white/50">
+                                          Não baixado
+                                          {update?.latestVersion
+                                            ? ` · Disponível ${update.latestVersion}`
+                                            : ""}
+                                        </span>
+                                      )}
+                                      {status === "up-to-date" && installed && (
+                                        <span className="text-xs font-medium text-emerald-400 tabular-nums">
+                                          Instalado {installed.version}
+                                        </span>
+                                      )}
+                                      {status === "update-available" && installed && (
+                                        <span className="text-xs font-semibold text-brand tabular-nums">
+                                          Atualização: {installed.version} → {update?.latestVersion}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="truncate text-xs text-white/50">{sysNames}</p>
+                                  </div>
+
                                   <Button
                                     type="button"
                                     size="sm"
                                     variant={status === "update-available" ? "brand" : "outline"}
+                                    className={SETTINGS_FOCUS_RING}
                                     disabled={Boolean(dl) || busyId === spec.id}
                                     onClick={async () => {
                                       setBusyId(spec.id);
@@ -1526,75 +1796,79 @@ function SettingsPanel({
                                           : "Baixar"}
                                   </Button>
                                 </div>
-                              </div>
 
-                              {dl && (
-                                <div className="grid gap-1">
-                                  <Progress value={dl.progress} className="h-1.5 bg-white/10" />
-                                  <p className="text-[11px] text-white/55 tabular-nums">
-                                    {dl.message ?? "Processando..."} ({dl.progress}%)
-                                  </p>
-                                </div>
-                              )}
+                                {dl && (
+                                  <div className="grid gap-1">
+                                    <Progress value={dl.progress} className="h-1.5 bg-white/10" />
+                                    <p className="text-[11px] text-white/55 tabular-nums">
+                                      {dl.message ?? "Processando..."} ({dl.progress}%)
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    </div>
+                  ) : (
+                    /* Seção de BIOS */
+                    <section className="grid gap-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                        <div className="flex items-center gap-2">
+                          <ShieldAlert className="h-4 w-4 text-brand" aria-hidden="true" />
+                          <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
+                            Arquivos de BIOS necessários
+                          </h3>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className={SETTINGS_FOCUS_RING}
+                          onClick={() => void handleLinkBios()}
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          {settings.biosDirectory
+                            ? "Alterar pasta de BIOS"
+                            : "Apontar pasta de BIOS"}
+                        </Button>
+                      </div>
+                      {settings.biosDirectory && (
+                        <p className="truncate text-xs text-emerald-400">
+                          Pasta padrão: {settings.biosDirectory}
+                        </p>
+                      )}
+                      <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2 xl:grid-cols-3">
+                        {biosSystems.map((sys) => {
+                          const linked = settings.biosLinks[sys.id];
+                          return (
+                            <div
+                              key={sys.id}
+                              className="flex items-center justify-between gap-2 border-b border-white/10 py-2.5 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-white">{sys.name}</p>
+                                <p className="truncate text-[11px] text-white/50">
+                                  {linked ? `Vinculada: ${linked}` : "BIOS pendente"}
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className={SETTINGS_FOCUS_RING}
+                                onClick={() => void handleLinkBios(sys.id)}
+                              >
+                                {linked ? "Trocar" : "Vincular"}
+                              </Button>
                             </div>
                           );
                         })}
                       </div>
                     </section>
-                  </div>
-                ) : (
-                  /* Seção de BIOS */
-                  <section className="grid gap-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <ShieldAlert className="h-4 w-4 text-brand" />
-                        <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
-                          Arquivos de BIOS necessários
-                        </h3>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleLinkBios()}
-                      >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        {settings.biosDirectory ? "Alterar pasta de BIOS" : "Apontar pasta de BIOS"}
-                      </Button>
-                    </div>
-                    {settings.biosDirectory && (
-                      <p className="truncate text-xs text-emerald-400">
-                        Pasta padrão: {settings.biosDirectory}
-                      </p>
-                    )}
-                    <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2 xl:grid-cols-3">
-                      {biosSystems.map((sys) => {
-                        const linked = settings.biosLinks[sys.id];
-                        return (
-                          <div
-                            key={sys.id}
-                            className="flex items-center justify-between gap-2 border-b border-white/10 py-2.5 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate font-medium text-white">{sys.name}</p>
-                              <p className="truncate text-[11px] text-white/50">
-                                {linked ? `Vinculada: ${linked}` : "BIOS pendente"}
-                              </p>
-                            </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => void handleLinkBios(sys.id)}
-                            >
-                              {linked ? "Trocar" : "Vincular"}
-                            </Button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
+                  )}
+                </div>
               </div>
             )}
           </div>

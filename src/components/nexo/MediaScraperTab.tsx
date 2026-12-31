@@ -65,6 +65,9 @@ interface PartnerLinkProps {
   onElectronOpen: (url: string) => void;
 }
 
+const FOCUS_RING =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090c]";
+
 function ScreenScraperQuickLink({
   href,
   title,
@@ -73,19 +76,21 @@ function ScreenScraperQuickLink({
   isElectron,
   onElectronOpen,
 }: PartnerLinkProps) {
-  const classes =
-    "flex w-full cursor-pointer items-start gap-3 rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
+  const classes = cn(
+    "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]",
+    FOCUS_RING,
+  );
 
   if (isElectron) {
     return (
       <button type="button" onClick={() => onElectronOpen(href)} className={classes}>
-        <span className="mt-0.5 shrink-0 text-amber-300">{icon}</span>
+        <span className="shrink-0 text-amber-300">{icon}</span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center justify-between gap-2 text-xs font-semibold text-white">
             <span className="truncate">{title}</span>
             <Monitor className="h-3 w-3 shrink-0 text-blue-300" />
           </span>
-          <span className="mt-0.5 block text-[11px] text-white/55">{subtitle}</span>
+          <span className="block truncate text-[11px] text-white/50">{subtitle}</span>
         </span>
       </button>
     );
@@ -93,13 +98,13 @@ function ScreenScraperQuickLink({
 
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className={classes}>
-      <span className="mt-0.5 shrink-0 text-amber-300">{icon}</span>
+      <span className="shrink-0 text-amber-300">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-2 text-xs font-semibold text-white">
           <span className="truncate">{title}</span>
           <ExternalLink className="h-3 w-3 shrink-0 text-blue-300" />
         </span>
-        <span className="mt-0.5 block text-[11px] text-white/55">{subtitle}</span>
+        <span className="block truncate text-[11px] text-white/50">{subtitle}</span>
       </span>
     </a>
   );
@@ -262,213 +267,202 @@ export function MediaScraperTab() {
     : 0;
 
   return (
-    <div className="grid gap-6">
-      {/* 1. Explicação aberta: O que é o ScreenScraper? */}
-      <section className="grid gap-4 pb-6 border-b border-white/10">
-        <div className="flex flex-wrap items-start gap-3.5">
-          <ScreenScraperEmblem className="h-11 w-11 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-2.5">
-              <h3 className="font-display text-base font-semibold tracking-wide text-white">
-                O que é o ScreenScraper?
-              </h3>
-              <span className="font-mono text-[11px] font-medium text-amber-300">
-                screenscraper.fr
-              </span>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-white/70">
-              É um banco de dados comunitário gratuito focado em emulação. Ele identifica seus jogos
-              pelo <strong className="text-white">hash da ROM</strong> e fornece{" "}
-              <strong className="text-white">capas 2D</strong>,{" "}
-              <strong className="text-white">fotos recortadas de cartuchos e CDs reais</strong>,{" "}
-              <strong className="text-white">telas de menu</strong> e{" "}
-              <strong className="text-white">prints de gameplay</strong>.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid gap-3 pt-1 text-xs text-white/65 sm:grid-cols-2">
-          <div className="flex items-start gap-2">
-            <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
-            <span>
-              <strong className="text-white">Limites da conta gratuita:</strong> cota diária de
-              requisições e <strong className="text-white">1 consulta por vez (1 thread)</strong>.
-            </span>
-          </div>
-          <div className="flex items-start gap-2">
-            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-400" />
-            <span>
-              <strong className="text-white">Cache local do SAUDADES:</strong> capas e telas já
-              baixadas ficam salvas localmente para economizar sua cota diária.
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Status da Conta Conectada */}
-      <section className="grid gap-4 pb-6 border-b border-white/10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {isConnected ? (
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
-            ) : (
-              <KeyRound className="h-5 w-5 shrink-0 text-blue-300" />
-            )}
-
-            <div>
-              <div className="flex flex-wrap items-baseline gap-2.5">
-                <p className="text-sm font-semibold text-white">
-                  {isConnected ? `Conectado como: ${account.username}` : "Não conectado"}
-                </p>
-                {isConnected && (
-                  <span
-                    className={cn(
-                      "text-[11px] font-semibold",
-                      account.connectionStatus === "verified"
-                        ? "text-emerald-300"
-                        : "text-amber-300",
-                    )}
-                  >
-                    {account.connectionStatus === "verified"
-                      ? "Verificado ssuserInfos"
-                      : "Salvo localmente"}
-                  </span>
-                )}
+    <div className="grid gap-5">
+      {/* 1. Linha superior compacta em 2 colunas: O que é + Conta ScreenScraper */}
+      <div className="grid gap-5 border-b border-white/10 pb-5 xl:grid-cols-2 xl:gap-8">
+        <section className="grid content-start gap-2.5">
+          <div className="flex items-start gap-3">
+            <ScreenScraperEmblem className="h-9 w-9 shrink-0" />
+            <div className="min-w-0 flex-1 max-w-prose">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <h3 className="font-display text-sm font-semibold tracking-wide text-white">
+                  O que é o ScreenScraper?
+                </h3>
+                <span className="font-mono text-[11px] font-medium text-amber-300">
+                  screenscraper.fr
+                </span>
               </div>
-              <p className="text-xs text-white/60">
-                {isConnected
-                  ? account.statusNote ||
-                    "Credenciais salvas localmente para consultas de capas, mídias físicas e prints."
-                  : "Crie uma conta gratuita no ScreenScraper ou conecte seu usuário existente."}
+              <p className="mt-0.5 text-xs leading-relaxed text-white/65">
+                Banco comunitário gratuito para capas 2D, mídias físicas e prints via hash da ROM.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {isConnected ? (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={testingConnection}
-                  onClick={() => void handleTestSavedConnection()}
-                >
-                  {testingConnection ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5 pl-12 text-[11px] text-white/60">
+            <span className="inline-flex items-center gap-1.5">
+              <HelpCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+              Cota diária (1 thread grátis)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-blue-400" aria-hidden="true" />
+              Cache local economiza requisições
+            </span>
+          </div>
+        </section>
+
+        <section className="grid content-start gap-3 xl:border-l xl:border-white/10 xl:pl-8">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              {isConnected ? (
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
+              ) : (
+                <KeyRound className="h-5 w-5 shrink-0 text-blue-300" aria-hidden="true" />
+              )}
+
+              <div>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <p className="text-sm font-semibold text-white">
+                    {isConnected ? `Conectado como: ${account.username}` : "Não conectado"}
+                  </p>
+                  {isConnected && (
+                    <span
+                      className={cn(
+                        "text-[11px] font-semibold",
+                        account.connectionStatus === "verified"
+                          ? "text-emerald-300"
+                          : "text-amber-300",
+                      )}
+                    >
+                      {account.connectionStatus === "verified"
+                        ? "Verificado ssuserInfos"
+                        : "Salvo localmente"}
+                    </span>
                   )}
-                  Testar conexão
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openPortalModal("login")}
-                >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  Trocar conta
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={handleDisconnect}
-                  className="text-white/60 hover:text-destructive"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Desconectar
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => openPortalModal("register")}
-                  className="border border-amber-300/50 bg-blue-600 text-white hover:bg-blue-500"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Criar conta grátis no ScreenScraper
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openPortalModal("login")}
-                >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  Já tenho conta
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Cota diária retornada por ssuserInfos quando disponível */}
-        {isConnected && quota && (
-          <div className="grid gap-2 pt-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-              <span className="font-medium text-white/85">
-                Cota diária (ssuserInfos):{" "}
-                <strong className="text-amber-300">
-                  {quota.requestsToday.toLocaleString("pt-BR")} usadas
-                </strong>{" "}
-                ·{" "}
-                <strong className="text-emerald-300">
-                  {quota.remainingRequestsToday.toLocaleString("pt-BR")} restantes
-                </strong>{" "}
-                de {quota.maxRequestsPerDay.toLocaleString("pt-BR")}
-              </span>
-              <span className="flex items-center gap-2 text-[11px] text-blue-200/80">
-                {quota.level && (
-                  <span className="font-semibold text-blue-200">Nível {quota.level}</span>
-                )}
-                <span>
-                  · {quota.maxThreads}{" "}
-                  {quota.maxThreads === 1 ? "thread simultânea" : "threads simultâneas"}
-                </span>
-              </span>
+                </div>
+                <p className="text-[11px] text-white/55">
+                  {isConnected
+                    ? account.statusNote || "Credenciais salvas localmente para buscas."
+                    : "Crie uma conta gratuita ou conecte seu usuário."}
+                </p>
+              </div>
             </div>
-            <Progress value={quotaPercent} className="h-1.5 bg-white/10" />
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isConnected ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={testingConnection}
+                    aria-label="Testar conexão: ScreenScraper"
+                    className={FOCUS_RING}
+                    onClick={() => void handleTestSavedConnection()}
+                  >
+                    {testingConnection ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    Testar conexão
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={FOCUS_RING}
+                    onClick={() => openPortalModal("login")}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Trocar conta
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleDisconnect}
+                    className={cn("text-white/60 hover:text-destructive", FOCUS_RING)}
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Desconectar
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => openPortalModal("register")}
+                    className={cn(
+                      "border border-amber-300/50 bg-blue-600 text-white hover:bg-blue-500",
+                      FOCUS_RING,
+                    )}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Criar conta grátis no ScreenScraper
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={FOCUS_RING}
+                    onClick={() => openPortalModal("login")}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Já tenho conta
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={testingSource === "screenscraper"}
+                    aria-label="Testar fonte agora: ScreenScraper"
+                    className={cn("text-white/65 hover:text-white", FOCUS_RING)}
+                    onClick={() => void handleTestSingleSource("screenscraper")}
+                  >
+                    {testingSource === "screenscraper" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FlaskConical className="h-3.5 w-3.5" />
+                    )}
+                    Testar
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
-        )}
 
-        {pauseState && (
-          <p className="text-[11px] text-amber-200">
-            <strong>ScreenScraper pausado até amanhã:</strong> {pauseState.message} As fontes
-            gratuitas (Libretro, Wikipedia/Wikidata, IGDB e TheGamesDB) continuam enriquecendo seus
-            jogos normalmente.
-          </p>
-        )}
+          {isConnected && quota && (
+            <div className="grid gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                <span className="font-medium text-white/85">
+                  Cota diária:{" "}
+                  <strong className="text-amber-300">
+                    {quota.requestsToday.toLocaleString("pt-BR")} usadas
+                  </strong>{" "}
+                  ·{" "}
+                  <strong className="text-emerald-300">
+                    {quota.remainingRequestsToday.toLocaleString("pt-BR")} restantes
+                  </strong>{" "}
+                  de {quota.maxRequestsPerDay.toLocaleString("pt-BR")}
+                </span>
+                <span className="text-[11px] text-blue-200/80">
+                  {quota.level && (
+                    <span className="font-semibold text-blue-200">Nível {quota.level} · </span>
+                  )}
+                  {quota.maxThreads} {quota.maxThreads === 1 ? "thread" : "threads"}
+                </span>
+              </div>
+              <Progress value={quotaPercent} className="h-1.5 bg-white/10" />
+            </div>
+          )}
 
-        {serverConfigured === false && (
-          <p className="text-[11px] text-amber-200/90">
-            Chaves de desenvolvedor (<span className="font-mono">SCREENSCRAPER_DEVID</span> /{" "}
-            <span className="font-mono">SCREENSCRAPER_DEVPASSWORD</span>) ainda não configuradas no
-            servidor. O Libretro Thumbnails e Wikipedia/Wikidata seguem ativos normalmente.
-          </p>
-        )}
+          {pauseState && (
+            <p className="text-[11px] text-amber-200">
+              <strong>Pausado até amanhã:</strong> {pauseState.message} As outras fontes seguem
+              ativas.
+            </p>
+          )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={testingSource === "screenscraper"}
-            aria-label="Testar fonte agora: ScreenScraper"
-            onClick={() => void handleTestSingleSource("screenscraper")}
-          >
-            {testingSource === "screenscraper" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FlaskConical className="h-3.5 w-3.5" />
-            )}
-            Testar fonte agora
-          </Button>
-          {sourceTestResults["screenscraper"] && (
-            <span
+          {serverConfigured === false && (
+            <p className="text-[11px] text-amber-200/90">
+              Chaves <span className="font-mono">SCREENSCRAPER_DEVID</span> /{" "}
+              <span className="font-mono">SCREENSCRAPER_DEVPASSWORD</span> pendentes no servidor.
+            </p>
+          )}
+
+          {!isConnected && sourceTestResults["screenscraper"] && (
+            <p
               className={cn(
                 "text-[11px] font-medium tabular-nums",
                 sourceTestResults["screenscraper"].ok ? "text-emerald-300" : "text-rose-300",
@@ -477,64 +471,39 @@ export function MediaScraperTab() {
               {sourceTestResults["screenscraper"].ok ? "OK" : "Erro"} (
               {sourceTestResults["screenscraper"].latencyMs} ms) ·{" "}
               {sourceTestResults["screenscraper"].message}
-            </span>
-          )}
-        </div>
-      </section>
-
-      {/* 3. Acesso direto ao site oficial e links úteis */}
-      <section className="grid gap-3 pb-6 border-b border-white/10">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
-              Site Oficial e Links Úteis
-            </h3>
-            <p className="text-xs text-white/55">
-              Acesse diretamente o portal <span className="font-mono">screenscraper.fr</span> para
-              gerenciar sua conta ou apoiar o projeto.
             </p>
-          </div>
+          )}
+        </section>
+      </div>
 
-          {bridge.isElectron ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void handleOpenScreenScraperUrl(SCREENSCRAPER_URLS.home)}
-                className="border border-blue-400/40 bg-blue-600 text-white hover:bg-blue-500"
-              >
-                <Monitor className="h-3.5 w-3.5" />
-                Acessar site do ScreenScraper (screenscraper.fr)
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void handleOpenExternalBrowser(SCREENSCRAPER_URLS.home)}
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Navegador padrão
-              </Button>
-            </div>
-          ) : (
-            <a
-              href={SCREENSCRAPER_URLS.home}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-400/40 bg-blue-600 px-3 text-xs font-medium text-white transition-colors hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+      {/* 2. Barra compacta de links úteis (sem duplicar CTA da página inicial) */}
+      <section className="grid gap-2 border-b border-white/10 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Globe className="h-3.5 w-3.5 text-blue-300" aria-hidden="true" />
+            <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white/75">
+              Links úteis do portal
+            </h3>
+          </div>
+          {bridge.isElectron && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className={cn("h-7 px-2 text-[11px] text-white/65 hover:text-white", FOCUS_RING)}
+              onClick={() => void handleOpenExternalBrowser(SCREENSCRAPER_URLS.home)}
             >
-              <Globe className="h-3.5 w-3.5" />
-              Acessar site do ScreenScraper (screenscraper.fr)
               <ExternalLink className="h-3 w-3" />
-            </a>
+              Abrir no navegador padrão
+            </Button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 xl:grid-cols-4 xl:gap-3">
+        <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 xl:grid-cols-4 xl:gap-2">
           <ScreenScraperQuickLink
             href={SCREENSCRAPER_URLS.home}
             title="Página inicial"
-            subtitle="https://www.screenscraper.fr — portal principal e busca de jogos"
+            subtitle="screenscraper.fr"
             icon={<Home className="h-4 w-4" />}
             isElectron={bridge.isElectron}
             onElectronOpen={(u) => void handleOpenScreenScraperUrl(u)}
@@ -542,23 +511,23 @@ export function MediaScraperTab() {
           <ScreenScraperQuickLink
             href={SCREENSCRAPER_URLS.register}
             title="Criar conta gratuita"
-            subtitle="membreinscription.php — cadastro gratuito de usuário"
+            subtitle="membreinscription.php"
             icon={<UserPlus className="h-4 w-4" />}
             isElectron={bridge.isElectron}
             onElectronOpen={(u) => void handleOpenScreenScraperUrl(u)}
           />
           <ScreenScraperQuickLink
             href={SCREENSCRAPER_URLS.account}
-            title="Minha conta / Recuperar senha"
-            subtitle="Entrar no portal para editar perfil ou redefinir senha"
+            title="Minha conta / Senha"
+            subtitle="Editar perfil ou recuperar acesso"
             icon={<ShieldCheck className="h-4 w-4" />}
             isElectron={bridge.isElectron}
             onElectronOpen={(u) => void handleOpenScreenScraperUrl(u)}
           />
           <ScreenScraperQuickLink
             href={SCREENSCRAPER_URLS.support}
-            title="Apoiar o ScreenScraper (Doações / Mais threads)"
-            subtitle="Quem apoia o projeto no site ganha mais velocidade e threads extras nas buscas"
+            title="Apoiar projeto"
+            subtitle="Mais velocidade e threads extras"
             icon={<HeartHandshake className="h-4 w-4" />}
             isElectron={bridge.isElectron}
             onElectronOpen={(u) => void handleOpenScreenScraperUrl(u)}
@@ -566,19 +535,19 @@ export function MediaScraperTab() {
         </div>
       </section>
 
-      {/* 4. Fontes complementares e Motor em Cascata */}
-      <section className="grid gap-4 pb-6 border-b border-white/10">
+      {/* 3. Fontes complementares e Motor em Cascata (grade 2×2 sem border-b duplo) */}
+      <section className="grid gap-3 border-b border-white/10 pb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="grid gap-0.5">
             <div className="flex items-center gap-2">
-              <ImageIcon className="h-4 w-4 text-brand" />
-              <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
+              <ImageIcon className="h-4 w-4 text-brand" aria-hidden="true" />
+              <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
                 Motor em Cascata e Fontes Gratuitas
               </h3>
             </div>
-            <p className="text-xs text-white/55">
-              Ordem automática: Libretro + Wikipedia/Wikidata → IGDB → TheGamesDB → ScreenScraper
-              apenas para o que faltar.
+            <p className="text-[11px] text-white/55">
+              Ordem: Libretro + Wikipedia/Wikidata → IGDB → TheGamesDB → ScreenScraper para o que
+              faltar.
             </p>
           </div>
 
@@ -592,7 +561,7 @@ export function MediaScraperTab() {
           </label>
         </div>
 
-        <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+        <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           {[
             {
               id: "libretro" as const,
@@ -601,8 +570,7 @@ export function MediaScraperTab() {
               active: true,
               url: "https://github.com/libretro-thumbnails",
               urlLabel: "github.com/libretro-thumbnails",
-              description:
-                "Base aberta do RetroArch integrada por padrão no SAUDADES. Baixa capas 2D, telas de título e snaps oficiais sem limite de cota.",
+              description: "Capas 2D, telas de título e snaps do RetroArch sem limite de cota.",
             },
             {
               id: "wikipedia" as const,
@@ -611,8 +579,7 @@ export function MediaScraperTab() {
               active: true,
               url: "https://www.wikidata.org",
               urlLabel: "wikidata.org / wikipedia.org",
-              description:
-                "API REST pública sem chave usada automaticamente para preencher sinopse em português (com fallback em inglês), ano, gênero, desenvolvedora e publicadora.",
+              description: "Sinopse PT/EN, ano, gênero, desenvolvedora e publicadora via REST.",
             },
             {
               id: "igdb" as const,
@@ -624,8 +591,8 @@ export function MediaScraperTab() {
               url: "https://www.igdb.com",
               urlLabel: "igdb.com",
               description: sourcesStatus?.igdb.configured
-                ? "Token OAuth gerenciado automaticamente no servidor para preencher sinopses, ficha técnica e até 4 prints de gameplay."
-                : "Defina IGDB_CLIENT_ID e IGDB_CLIENT_SECRET no servidor (.env.example) para ativar automaticamente capas, fichas e até 4 prints.",
+                ? "OAuth ativo no servidor para fichas, sinopses e até 4 prints."
+                : "Configure IGDB_CLIENT_ID e IGDB_CLIENT_SECRET no servidor (.env.example).",
             },
             {
               id: "thegamesdb" as const,
@@ -637,8 +604,8 @@ export function MediaScraperTab() {
               url: "https://thegamesdb.net",
               urlLabel: "thegamesdb.net",
               description: sourcesStatus?.thegamesdb.configured
-                ? "Proxy ativo no servidor para preencher lacunas restantes de capas, prints, número de jogadores e sinopses."
-                : "Defina THEGAMESDB_API_KEY no servidor (.env.example) para completar lacunas restantes antes de usar sua cota do ScreenScraper.",
+                ? "Proxy ativo para capas, prints, jogadores e sinopses restantes."
+                : "Configure THEGAMESDB_API_KEY no servidor (.env.example).",
             },
           ].map((src) => {
             const testResult = sourceTestResults[src.id];
@@ -646,9 +613,9 @@ export function MediaScraperTab() {
             return (
               <div
                 key={src.id}
-                className="flex flex-col justify-between gap-2.5 border-b border-white/10 pb-4"
+                className="flex flex-col justify-between gap-2 border-t border-white/10 pt-3.5"
               >
-                <div className="grid gap-1.5">
+                <div className="grid gap-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="font-display text-sm font-semibold text-white">
                       {src.name}
@@ -665,13 +632,16 @@ export function MediaScraperTab() {
                   <p className="text-[11px] leading-relaxed text-white/60">{src.description}</p>
                 </div>
 
-                <div className="grid gap-1.5 pt-1">
+                <div className="grid gap-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {bridge.isElectron && bridge.openExternalUrl ? (
                       <button
                         type="button"
                         onClick={() => void handleOpenExternalBrowser(src.url)}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+                        className={cn(
+                          "inline-flex cursor-pointer items-center gap-1 rounded text-[11px] font-medium text-brand hover:underline",
+                          FOCUS_RING,
+                        )}
                       >
                         <span>{src.urlLabel}</span>
                         <ExternalLink className="h-3 w-3" />
@@ -681,7 +651,10 @@ export function MediaScraperTab() {
                         href={src.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded text-[11px] font-medium text-brand hover:underline",
+                          FOCUS_RING,
+                        )}
                       >
                         <span>{src.urlLabel}</span>
                         <ExternalLink className="h-3 w-3" />
@@ -695,7 +668,7 @@ export function MediaScraperTab() {
                       disabled={isTesting}
                       aria-label={`Testar fonte agora: ${src.name}`}
                       onClick={() => void handleTestSingleSource(src.id)}
-                      className="h-7 px-2.5 text-[11px]"
+                      className={cn("h-7 px-2.5 text-[11px]", FOCUS_RING)}
                     >
                       {isTesting ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -709,7 +682,7 @@ export function MediaScraperTab() {
                   {testResult && (
                     <p
                       className={cn(
-                        "flex items-start gap-1.5 pt-1 text-[11px] tabular-nums",
+                        "flex items-start gap-1.5 pt-0.5 text-[11px] tabular-nums",
                         testResult.ok ? "text-emerald-300" : "text-rose-300",
                       )}
                     >
@@ -731,12 +704,12 @@ export function MediaScraperTab() {
         </div>
       </section>
 
-      {/* 5. Teste rápido e Atividade recente */}
-      <section className="grid gap-4">
+      {/* 4. Teste rápido e Atividade recente */}
+      <section className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-brand" />
-            <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-white">
+            <Activity className="h-4 w-4 text-brand" aria-hidden="true" />
+            <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-white">
               Teste rápido e Atividade recente
             </h3>
           </div>
@@ -757,7 +730,10 @@ export function MediaScraperTab() {
             value={testSystemId}
             onChange={(e) => setTestSystemId(e.target.value)}
             aria-label="Console para teste rápido da cascata"
-            className="h-8 rounded-md border border-white/15 bg-black/50 px-2.5 text-xs text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "h-8 rounded-md border border-white/15 bg-black/50 px-2.5 text-xs text-white",
+              FOCUS_RING,
+            )}
           >
             {SYSTEMS.map((sys) => (
               <option key={sys.id} value={sys.id}>
@@ -770,7 +746,7 @@ export function MediaScraperTab() {
             size="sm"
             disabled={runningQuickTest}
             onClick={() => void handleQuickEnrichTest()}
-            className="h-8"
+            className={cn("h-8", FOCUS_RING)}
           >
             {runningQuickTest ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -782,7 +758,7 @@ export function MediaScraperTab() {
         </div>
 
         {quickTestResult && (
-          <div className="grid gap-2 border-t border-white/10 pt-3">
+          <div className="grid gap-1.5 border-t border-white/10 pt-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-white">
                 Resultado passo a passo ({testGameTitle.trim() || "Super Mario World"})
@@ -807,7 +783,7 @@ export function MediaScraperTab() {
               {quickTestResult.sourceLogs.map((step) => (
                 <div
                   key={step.source}
-                  className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11px]"
+                  className="flex flex-wrap items-center justify-between gap-2 py-1 text-[11px]"
                 >
                   <span className="font-medium text-white">{SOURCE_LABELS[step.source]}</span>
                   <span
@@ -830,7 +806,7 @@ export function MediaScraperTab() {
           </div>
         )}
 
-        <div className="grid gap-1.5 border-t border-white/10 pt-3">
+        <div className="grid gap-1 border-t border-white/10 pt-2.5">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
             Últimas consultas da fila
           </p>
@@ -840,11 +816,11 @@ export function MediaScraperTab() {
               acima.
             </p>
           ) : (
-            <div className="divide-y divide-white/10 max-h-48 overflow-y-auto pr-1">
+            <div className="max-h-40 divide-y divide-white/10 overflow-y-auto pr-1">
               {enrichment.recentActivity.map((item) => (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px]"
+                  className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11px]"
                 >
                   <div className="min-w-0 flex-1 truncate">
                     <span className="font-medium text-white">{item.gameTitle}</span>{" "}
