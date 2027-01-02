@@ -13,7 +13,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { useOptionalContextualTour } from "@/components/nexo/ContextualTour";
 import { EmbeddedWebPlayer } from "@/components/nexo/EmbeddedWebPlayer";
 import { GameCoverTile } from "@/components/nexo/GameCoverTile";
 import { GameInfoModal } from "@/components/nexo/GameInfoModal";
@@ -684,15 +683,6 @@ function SearchPage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [desktopRequired, driveDownloadState, launching, selectedTarget, webPlayerSession]);
-
-  const tour = useOptionalContextualTour();
-  useEffect(() => {
-    if (!tour) return;
-    const blocked = Boolean(
-      selectedTarget || webPlayerSession || launching || desktopRequired || driveDownloadState,
-    );
-    tour.maybeStartTour("search", { blocked });
-  }, [desktopRequired, driveDownloadState, launching, selectedTarget, tour, webPlayerSession]);
 
   const modalSystem = liveSelectedEntry?.system;
   const modalAllGamesInSystem = useMemo(() => {

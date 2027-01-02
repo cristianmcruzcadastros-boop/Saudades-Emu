@@ -53,7 +53,7 @@ export const TOUR_STEPS: Record<TourScreenId, readonly TourStep[]> = {
     {
       id: "home-footer",
       title: "Demo, Drive e Tour",
-      body: "Use os botões discretos no rodapé para alternar o Modo Demonstração, conectar o Google Drive ou rever este tour.",
+      body: "Use os botões no rodapé para alternar o Modo Demonstração, conectar o Google Drive ou abrir este tour quando quiser.",
       selector: '[data-tour="home-footer-actions"]',
     },
   ],
@@ -191,7 +191,6 @@ const ContextualTourContext = createContext<ContextualTourContextValue | null>(n
 
 export function ContextualTourProvider({ children }: { children: ReactNode }) {
   const [tourState, setTourState] = useState<TourState>(() => DEFAULT_TOUR_STATE);
-  const [hydrated, setHydrated] = useState(false);
   const [activeScreen, setActiveScreen] = useState<TourScreenId | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const tourStateRef = useRef<TourState>(tourState);
@@ -201,7 +200,6 @@ export function ContextualTourProvider({ children }: { children: ReactNode }) {
     const loaded = readTourState();
     setTourState(loaded);
     tourStateRef.current = loaded;
-    setHydrated(true);
   }, []);
 
   const persist = useCallback((next: TourState) => {
@@ -228,20 +226,12 @@ export function ContextualTourProvider({ children }: { children: ReactNode }) {
     setActiveStepIndex(0);
   }, []);
 
+  // Tour is strictly on-demand: never auto-open on first visit.
   const maybeStartTour = useCallback(
-    (screenId: TourScreenId, options?: { blocked?: boolean }) => {
-      if (!hydrated) return;
-      if (options?.blocked) return;
-      if (hasBlockingDialogOpen()) return;
-      const cur = tourStateRef.current;
-      if (cur.skipAllTours || cur.seen[screenId]) return;
-      setActiveScreen((prev) => {
-        if (prev !== null) return prev;
-        setActiveStepIndex(0);
-        return screenId;
-      });
+    (_screenId: TourScreenId, _options?: { blocked?: boolean }) => {
+      // Intentionally no-op; tour opens only via explicit user click on Tour / ?.
     },
-    [hydrated],
+    [],
   );
 
   const closeTour = useCallback(
@@ -317,7 +307,6 @@ export function ContextualTourProvider({ children }: { children: ReactNode }) {
             }
           }}
           onSkip={() => closeTour({ markSeen: true })}
-          onSkipAll={skipAllTours}
         />
       )}
     </ContextualTourContext.Provider>
@@ -365,7 +354,6 @@ function TourSpotlightOverlay({
   onPrev,
   onNext,
   onSkip,
-  onSkipAll,
 }: {
   screenId: TourScreenId;
   step: TourStep;
@@ -374,7 +362,6 @@ function TourSpotlightOverlay({
   onPrev: () => void;
   onNext: () => void;
   onSkip: () => void;
-  onSkipAll: () => void;
 }) {
   const [targetRect, setTargetRect] = useState<Rect | null>(null);
   const [viewport, setViewport] = useState({ width: 1280, height: 720 });
@@ -498,25 +485,14 @@ function TourSpotlightOverlay({
         <p className="text-xs leading-relaxed text-white/75">{step.body}</p>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="tour-skip-btn"
-              onClick={onSkip}
-              className="cursor-pointer text-[11px] font-medium text-white/60 transition-colors hover:text-white"
-            >
-              Pular
-            </button>
-            <span className="text-white/25">·</span>
-            <button
-              type="button"
-              data-testid="tour-skip-all-btn"
-              onClick={onSkipAll}
-              className="cursor-pointer text-[11px] font-medium text-white/50 transition-colors hover:text-white/90"
-            >
-              Pular todos os tours
-            </button>
-          </div>
+          <button
+            type="button"
+            data-testid="tour-skip-btn"
+            onClick={onSkip}
+            className="cursor-pointer text-[11px] font-medium text-white/65 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:rounded-sm"
+          >
+            Fechar
+          </button>
 
           <div className="flex items-center gap-1.5">
             {stepIndex > 0 && (
@@ -554,10 +530,12 @@ export function TourHelpButton({
   screenId,
   className,
   size = "compact",
+  showLabel = false,
 }: {
   screenId: TourScreenId;
   className?: string | undefined;
   size?: "compact" | "header" | undefined;
+  showLabel?: boolean | undefined;
 }) {
   const tour = useOptionalContextualTour();
   if (!tour) return null;
@@ -570,23 +548,29 @@ export function TourHelpButton({
         e.stopPropagation();
         tour.openTour(screenId, { force: true });
       }}
-      aria-label="Ver tour desta tela"
+      aria-label="Tour desta tela"
       title="Tour desta tela"
       className={cn(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/50 text-white/75 backdrop-blur-md transition-all hover:scale-105 hover:border-brand/70 hover:bg-brand/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
-        size === "header"
-          ? "h-[clamp(30px,min(2.6vw,3.8vh),48px)] w-[clamp(30px,min(2.6vw,3.8vh),48px)]"
-          : "h-7 w-7",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/55 text-white/90 shadow-[0_4px_12px_rgba(0,0,0,0.35)] backdrop-blur-md transition-all hover:scale-105 hover:border-brand/80 hover:bg-brand/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+        showLabel
+          ? "h-7 gap-1.5 px-2.5 text-[11px] font-medium"
+          : size === "header"
+            ? "h-[clamp(30px,min(2.6vw,3.8vh),48px)] w-[clamp(30px,min(2.6vw,3.8vh),48px)]"
+            : "h-7 w-7",
         className,
       )}
     >
       <HelpCircle
         className={
-          size === "header"
-            ? "h-[clamp(14px,min(1.3vw,1.9vh),22px)] w-[clamp(14px,min(1.3vw,1.9vh),22px)]"
-            : "h-3.5 w-3.5"
+          showLabel
+            ? "h-3.5 w-3.5 shrink-0"
+            : size === "header"
+              ? "h-[clamp(14px,min(1.3vw,1.9vh),22px)] w-[clamp(14px,min(1.3vw,1.9vh),22px)] shrink-0"
+              : "h-3.5 w-3.5 shrink-0"
         }
+        aria-hidden="true"
       />
+      {showLabel && <span>Tour</span>}
     </button>
   );
 }

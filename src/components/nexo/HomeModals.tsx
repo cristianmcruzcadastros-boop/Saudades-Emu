@@ -32,7 +32,6 @@ import { toast } from "sonner";
 
 import sddsLogo from "@/assets/sdds-logo.png";
 import { ControllerConfigModal } from "@/components/nexo/ControllerConfigModal";
-import { useOptionalContextualTour } from "@/components/nexo/ContextualTour";
 import { EmulatorConfigPanel } from "@/components/nexo/EmulatorConfigTab";
 import { HubScreenHeader, type HubScreenId } from "@/components/nexo/HubScreenHeader";
 import { MediaScraperTab } from "@/components/nexo/MediaScraperTab";
@@ -114,12 +113,6 @@ export function HomeModals({
     openModal === "history";
 
   useModalGamepadNavigation(isHubModal);
-  const tour = useOptionalContextualTour();
-
-  useEffect(() => {
-    if (!isHubModal || !tour) return;
-    tour.maybeStartTour(openModal);
-  }, [isHubModal, openModal, tour]);
 
   useEffect(() => {
     if (!isHubModal || openModal === "controls") return;

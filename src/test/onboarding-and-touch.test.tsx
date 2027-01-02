@@ -105,17 +105,26 @@ describe("Runtime clean start & demo switching", () => {
   });
 });
 
+const ALL_TOUR_SCREENS = [
+  "home",
+  "console",
+  "controls",
+  "config",
+  "favorites",
+  "history",
+  "search",
+] as const;
+
 function TourTestHarness() {
   const tour = useContextualTour();
   return (
     <div>
-      <button type="button" onClick={() => tour.maybeStartTour("home")}>
-        start-home
-      </button>
-      <button type="button" onClick={() => tour.maybeStartTour("console")}>
-        start-console
-      </button>
-      <TourHelpButton screenId="home" />
+      {ALL_TOUR_SCREENS.map((screenId) => (
+        <button key={screenId} type="button" onClick={() => tour.maybeStartTour(screenId)}>
+          start-{screenId}
+        </button>
+      ))}
+      <TourHelpButton screenId="home" showLabel />
     </div>
   );
 }
@@ -125,36 +134,52 @@ describe("ContextualTourProvider", () => {
     window.localStorage.clear();
   });
 
-  it("opens once per screen, respects skipAllTours, and reopens via help button", () => {
+  it("never auto-opens on first visit for any screen, and opens only via manual Tour / ? button", () => {
     render(
       <ContextualTourProvider>
         <TourTestHarness />
       </ContextualTourProvider>,
     );
 
-    fireEvent.click(screen.getByText("start-home"));
+    // No screen auto-opens even on first visit with empty localStorage
+    for (const screenId of ALL_TOUR_SCREENS) {
+      fireEvent.click(screen.getByText(`start-${screenId}`));
+      expect(screen.queryByTestId("contextual-tour-overlay")).not.toBeInTheDocument();
+    }
+
+    // Visible Tour button with aria-label opens the tour on demand
+    const helpBtn = screen.getByTestId("tour-help-btn");
+    expect(helpBtn).toHaveAttribute("aria-label", "Tour desta tela");
+    expect(helpBtn).toHaveTextContent("Tour");
+    fireEvent.click(helpBtn);
     expect(screen.getByTestId("contextual-tour-overlay")).toBeInTheDocument();
 
+    // Redundant "Pular todos os tours" button is removed
+    expect(screen.queryByTestId("tour-skip-all-btn")).not.toBeInTheDocument();
+    expect(screen.getByTestId("tour-skip-btn")).toHaveTextContent("Fechar");
+
+    // Step navigation: Próximo -> Anterior -> Próximo -> Próximo -> Concluir
+    expect(screen.getByText("Passo 1 de 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("tour-next-btn"));
+    expect(screen.getByText("Passo 2 de 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("tour-prev-btn"));
+    expect(screen.getByText("Passo 1 de 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("tour-next-btn"));
+    fireEvent.click(screen.getByTestId("tour-next-btn"));
+    expect(screen.getByText("Passo 3 de 3")).toBeInTheDocument();
+    expect(screen.getByTestId("tour-next-btn")).toHaveTextContent("Concluir");
+    fireEvent.click(screen.getByTestId("tour-next-btn"));
+    expect(screen.queryByTestId("contextual-tour-overlay")).not.toBeInTheDocument();
+
+    // Can always reopen manually and close via Fechar
+    fireEvent.click(helpBtn);
+    expect(screen.getByTestId("contextual-tour-overlay")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("tour-skip-btn"));
     expect(screen.queryByTestId("contextual-tour-overlay")).not.toBeInTheDocument();
 
-    // Seen screen does not auto-open again
-    fireEvent.click(screen.getByText("start-home"));
-    expect(screen.queryByTestId("contextual-tour-overlay")).not.toBeInTheDocument();
-
-    // Help button forces reopen
-    fireEvent.click(screen.getByTestId("tour-help-btn"));
-    expect(screen.getByTestId("contextual-tour-overlay")).toBeInTheDocument();
-
-    // Skip all persists flag and blocks unseen screens
-    fireEvent.click(screen.getByTestId("tour-skip-all-btn"));
-    expect(screen.queryByTestId("contextual-tour-overlay")).not.toBeInTheDocument();
-
+    // Still never sets skipAllTours automatically
     const stored = JSON.parse(window.localStorage.getItem(TOUR_STORAGE_KEY) ?? "{}");
-    expect(stored.skipAllTours).toBe(true);
-
-    fireEvent.click(screen.getByText("start-console"));
-    expect(screen.queryByTestId("contextual-tour-overlay")).not.toBeInTheDocument();
+    expect(stored.skipAllTours).toBe(false);
   });
 });
 

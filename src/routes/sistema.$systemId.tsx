@@ -34,7 +34,7 @@ import { toast } from "sonner";
 import { Clock } from "@/components/nexo/Clock";
 import { ConnectRomsModal } from "@/components/nexo/ConnectRomsModal";
 import { ConsoleBackground } from "@/components/nexo/ConsoleBackground";
-import { TourHelpButton, useOptionalContextualTour } from "@/components/nexo/ContextualTour";
+import { TourHelpButton } from "@/components/nexo/ContextualTour";
 import { EmbeddedWebPlayer } from "@/components/nexo/EmbeddedWebPlayer";
 import { EmulatorConfigDialog } from "@/components/nexo/EmulatorConfigTab";
 import { HeaderDriveButton } from "@/components/nexo/HeaderDriveButton";
@@ -238,7 +238,6 @@ function SystemPage() {
   const [typeAheadBadge, setTypeAheadBadge] = useState<string | null>(null);
   const [emuConfigOpen, setEmuConfigOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
-  const tour = useOptionalContextualTour();
   const [launching, setLaunching] = useState<Game | null>(null);
   const [launchingViaAgent, setLaunchingViaAgent] = useState(false);
   const [fpsRevision, setFpsRevision] = useState(0);
@@ -1774,24 +1773,6 @@ function SystemPage() {
     </div>
   );
 
-  const consoleTourBlocked = Boolean(
-    dialog ||
-    scanModal.step !== "closed" ||
-    connectRomsOpen ||
-    infoOpen ||
-    emuConfigOpen ||
-    controlsOpen ||
-    launching ||
-    webPlayerSession ||
-    driveDownloadState ||
-    desktopRequiredGame ||
-    galleryFullscreenOpen,
-  );
-  useEffect(() => {
-    if (!tour || !lib.ready) return;
-    tour.maybeStartTour("console", { blocked: consoleTourBlocked });
-  }, [consoleTourBlocked, lib.ready, tour]);
-
   return (
     <div
       style={consoleStyle(system)}
@@ -1830,7 +1811,7 @@ function SystemPage() {
                 navigate({ to: "/", search: { hub: "config", returnTo: `/sistema/${system.id}` } })
               }
             />
-            <TourHelpButton screenId="console" size="header" />
+            {!launching && !webPlayerSession && <TourHelpButton screenId="console" size="header" />}
             <Clock />
             <Logo variant="mark" size="compact" />
           </div>
@@ -2773,7 +2754,9 @@ function SystemPage() {
                     })
                   }
                 />
-                <TourHelpButton screenId="console" size="header" />
+                {!launching && !webPlayerSession && (
+                  <TourHelpButton screenId="console" size="header" />
+                )}
               </div>
               <Clock />
               <Logo variant="mark" size="compact" />

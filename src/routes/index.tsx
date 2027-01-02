@@ -380,12 +380,6 @@ function Home() {
   const effectiveOpenModal: TopMenuId | null = localModal ?? urlHub ?? null;
   const [standby, setStandby] = useState(false);
 
-  useEffect(() => {
-    if (!libReady || !tour) return;
-    if (welcomeOpen || effectiveOpenModal !== null || standby || Boolean(activeConflict)) return;
-    tour.maybeStartTour("home");
-  }, [activeConflict, effectiveOpenModal, libReady, standby, tour, welcomeOpen]);
-
   const handleToggleRuntimeDemo = useCallback(async () => {
     if (IS_DEMO_MODE || loadingDemo) return;
     if (isDemoActive) {
@@ -919,7 +913,7 @@ function Home() {
                 </button>
               )}
               <HeaderDriveButton showLabel onClick={() => handleOpenModal("config")} />
-              <TourHelpButton screenId="home" />
+              <TourHelpButton screenId="home" showLabel />
             </div>
           </div>
 
